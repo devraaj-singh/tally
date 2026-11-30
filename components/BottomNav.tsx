@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 
 const ICONS: Record<string, React.ReactNode> = {
@@ -19,27 +19,46 @@ const TABS = [
   { href: "/savings", label: "Savings", icon: "savings" },
 ];
 
+// Rendered inside each <Link> so useLinkStatus() reports that link's own pending state.
+// The tapped tab turns accent immediately (and the tab we're leaving dims) instead of
+// waiting for usePathname to change after the server data arrives. aria-current stays
+// on the Link and still follows the real route.
+function TabBody({ icon, label, active }: { icon: string; label: string; active: boolean }) {
+  const { pending } = useLinkStatus();
+  const switching = pending && !active;
+  // While another tab is switching in, the still-current tab dims (group-has on the <nav>).
+  const color = switching
+    ? "text-accent-600"
+    : active
+      ? "text-accent-600 group-has-[[data-switching]]/nav:text-slate-400"
+      : "text-slate-400 active:text-accent-600";
+  return (
+    <span
+      data-switching={switching ? "" : undefined}
+      className={`flex flex-col items-center gap-0.5 py-2 text-[11px] font-medium ${color}`}
+    >
+      <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        {ICONS[icon]}
+      </svg>
+      {label}
+    </span>
+  );
+}
+
 export default function BottomNav() {
   const pathname = usePathname();
   return (
     <nav
       aria-label="Primary"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-100 bg-white/95 backdrop-blur"
+      className="group/nav fixed inset-x-0 bottom-0 z-40 border-t border-slate-100 bg-white/95 backdrop-blur"
     >
       <ul className="mx-auto flex max-w-md pb-[env(safe-area-inset-bottom)]">
         {TABS.map((t) => {
           const active = t.href === "/" ? pathname === "/" : pathname.startsWith(t.href);
           return (
             <li key={t.href} className="flex-1">
-              <Link
-                href={t.href}
-                aria-current={active ? "page" : undefined}
-                className={`flex flex-col items-center gap-0.5 py-2 text-[11px] font-medium ${active ? "text-accent-600" : "text-slate-400"}`}
-              >
-                <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  {ICONS[t.icon]}
-                </svg>
-                {t.label}
+              <Link href={t.href} aria-current={active ? "page" : undefined} className="block">
+                <TabBody icon={t.icon} label={t.label} active={active} />
               </Link>
             </li>
           );

@@ -25,10 +25,12 @@ export default async function HistoryPage({
 }) {
   const sp = await searchParams;
   const month = await getActiveMonth(sp.month);
-  const categories = await listCategories();
-  // Ignore unknown/garbage category ids rather than querying with them.
+  // The category filter depends on the categories list, so fetch the whole month alongside it
+  // (concurrently) and narrow in memory afterwards; a month's transactions are a small list.
+  const [categories, monthTxs] = await Promise.all([listCategories(), listTransactions({ month })]);
+  // Ignore unknown/garbage category ids rather than filtering with them.
   const categoryId = categories.some((c) => c.id === sp.categoryId) ? sp.categoryId : undefined;
-  const txs = await listTransactions({ month, categoryId });
+  const txs = categoryId ? monthTxs.filter((t) => t.categoryId === categoryId) : monthTxs;
   const names = new Map(categories.map((c) => [c.id, c.name]));
   const total = txs.reduce((sum, t) => sum + t.amountCents, 0);
   const monthLabel = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, 1))
