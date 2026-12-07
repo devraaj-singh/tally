@@ -1,3 +1,4 @@
+import { DEMO_USER_ID } from "../constants.ts";
 import { categories, transactions } from "./schema.ts";
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -6,6 +7,7 @@ function ymd(year: number, monthIndex: number, day: number) {
   return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
 }
 
+/** Seeds sample data owned by the demo user (DEMO_USER_ID, which must already exist). */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function seedDemo(db: any, now: Date = new Date()) {
   const y = now.getFullYear();
@@ -14,12 +16,12 @@ export async function seedDemo(db: any, now: Date = new Date()) {
   const cats = await db
     .insert(categories)
     .values([
-      { name: "Groceries", color: "#22c55e", emoji: "🛒" },
-      { name: "Dining", color: "#f97316", emoji: "🍜" },
-      { name: "Transport", color: "#3b82f6", emoji: "🚌" },
-      { name: "Entertainment", color: "#a855f7", emoji: "🎬" },
-      { name: "Bills", color: "#ef4444", emoji: "💡" },
-      { name: "Uncategorized", color: "#94a3b8", emoji: "📦" },
+      { name: "Groceries", color: "#22c55e", emoji: "🛒", userId: DEMO_USER_ID },
+      { name: "Dining", color: "#f97316", emoji: "🍜", userId: DEMO_USER_ID },
+      { name: "Transport", color: "#3b82f6", emoji: "🚌", userId: DEMO_USER_ID },
+      { name: "Entertainment", color: "#a855f7", emoji: "🎬", userId: DEMO_USER_ID },
+      { name: "Bills", color: "#ef4444", emoji: "💡", userId: DEMO_USER_ID },
+      { name: "Uncategorized", color: "#94a3b8", emoji: "📦", userId: DEMO_USER_ID },
     ])
     .returning();
   const id = (name: string) => cats.find((c: { name: string }) => c.name === name)!.id as string;
@@ -46,6 +48,7 @@ export async function seedDemo(db: any, now: Date = new Date()) {
       categoryId: id(cat),
       note,
       date: ymd(y, m + off, day),
+      userId: DEMO_USER_ID,
     })),
   );
 }

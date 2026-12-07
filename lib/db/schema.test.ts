@@ -1,15 +1,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { eq } from "drizzle-orm";
 import { categories, transactions } from "./schema.ts";
 
-const initSql = readFileSync(
-  new URL("../../drizzle/0000_init.sql", import.meta.url),
-  "utf8",
-);
+// schema.ts now maps user_id (added by 0002, which alters savings_goals from 0001),
+// so the test DB needs every migration, not just 0000.
+const migrationsDir = new URL("../../drizzle/", import.meta.url);
+const initSql = readdirSync(migrationsDir)
+  .filter((f) => f.endsWith(".sql"))
+  .sort()
+  .map((f) => readFileSync(new URL(f, migrationsDir), "utf8"))
+  .join("\n");
 
 test("schema round-trips a category and a transaction with integer cents", async () => {
   const client = new PGlite();

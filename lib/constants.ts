@@ -13,3 +13,9 @@ export function missingProductionEnv(): string[] {
   if (!IS_PRODUCTION) return [];
   return ["DATABASE_URL", "APP_PASSWORD", "AUTH_SECRET"].filter((k) => !process.env[k]);
 }
+
+/**
+ * Fixed id of the non-loginable demo user (password_hash '!') that owns the seeded
+ * sample data in DEMO_MODE. Excluded from user lists, counts and setup checks.
+ */
+export const DEMO_USER_ID = "00000000-0000-4000-8000-000000000001";
