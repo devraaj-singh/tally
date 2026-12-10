@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { PGlite } from "@electric-sql/pglite";
+import { PGlite } from "@electric-sql/pglite";
 
 // DEMO_MODE is fixed when lib/constants.ts is first imported, so set the env first.
 // (node --test runs each file in its own process, so this does not leak.)
@@ -72,6 +72,82 @@ test("upgrades an already-seeded legacy DB in place: rows adopted by the demo us
     assert.equal(await num(again, `SELECT count(*)::int AS n FROM categories`), 2);
     assert.equal(await num(again, `SELECT count(*)::int AS n FROM transactions`), 3);
     await client(again).close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("legacy categories that differ only by case boot cleanly and are merged into the demo user's", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "tally-dupes-demo-"));
+  try {
+    await createLegacyDb(dir); // Groceries + Uncategorized and 3 transactions
+    const raw = new PGlite(dir);
+    await raw.exec(`
+      INSERT INTO categories (id, name, created_at) VALUES
+        ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', 'Food', '2026-01-01T00:00:00Z'),
+        ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2', 'food', '2026-01-02T00:00:00Z'),
+        ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3', 'uncategorized', '2026-01-03T00:00:00Z');
+      INSERT INTO transactions (amount_cents, category_id, date) VALUES
+        (11, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', '2026-11-01'),
+        (22, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2', '2026-11-02'),
+        (33, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3', '2026-11-03');
+    `);
+    await raw.close();
+
+    const db = await createLocalDb(dir); // used to throw: unique violation on (user_id, lower(name))
+    // Food/food -> 1, Uncategorized/uncategorized -> 1, Groceries -> 1.
+    assert.equal(await num(db, `SELECT count(*)::int AS n FROM categories`), 3);
+    assert.equal(await num(db, `SELECT count(DISTINCT lower(btrim(name)))::int AS n FROM categories`), 3);
+    assert.equal(await num(db, `SELECT count(*)::int AS n FROM categories WHERE user_id = '${DEMO_USER_ID}'`), 3);
+    // All 6 transactions survive, owned by demo, each pointing at a category that still exists.
+    assert.equal(await num(db, `SELECT count(*)::int AS n FROM transactions`), 6);
+    assert.equal(await num(db, `SELECT sum(amount_cents)::int AS n FROM transactions`), 1250 + 999 + 500 + 11 + 22 + 33);
+    assert.equal(await num(db, `SELECT count(*)::int AS n FROM transactions WHERE user_id = '${DEMO_USER_ID}'`), 6);
+    assert.equal(
+      await num(db, `SELECT count(*)::int AS n FROM transactions t WHERE NOT EXISTS (SELECT 1 FROM categories c WHERE c.id = t.category_id)`),
+      0,
+    );
+    // The two Food transactions now share one category (the older, capitalised one).
+    assert.equal(
+      await num(db, `SELECT count(DISTINCT category_id)::int AS n FROM transactions WHERE amount_cents IN (11, 22)`),
+      1,
+    );
+    await client(db).close();
+
+    // Booting again changes nothing.
+    const again = await createLocalDb(dir);
+    assert.equal(await num(again, `SELECT count(*)::int AS n FROM categories`), 3);
+    assert.equal(await num(again, `SELECT count(*)::int AS n FROM transactions`), 6);
+    await client(again).close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a non-demo user already named 'demo' stops the demo bootstrap with a clear error and no changes", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "tally-demoname-"));
+  try {
+    await createLegacyDb(dir);
+    // A DB used with TALLY_FORCE_AUTH where somebody registered the name "demo".
+    const raw = new PGlite(dir);
+    await raw.exec(readFileSync(new URL("../../drizzle/0002_users.sql", import.meta.url), "utf8"));
+    await raw.exec(
+      `INSERT INTO users (id, username, password_hash) VALUES ('44444444-4444-4444-8444-444444444444', 'demo', 'x')`,
+    );
+    await raw.close();
+
+    await assert.rejects(
+      () => createLocalDb(dir),
+      (err: Error) => /demo user/i.test(err.message) && /TALLY_FORCE_AUTH/.test(err.message),
+    );
+
+    // Nothing was handed to anyone: legacy rows are still unowned, no second user appeared.
+    const check = new PGlite(dir);
+    const n = async (q: string) => Number((await check.query<{ n: number }>(q)).rows[0].n);
+    assert.equal(await n(`SELECT count(*)::int AS n FROM users`), 1);
+    assert.equal(await n(`SELECT count(*)::int AS n FROM categories WHERE user_id IS NULL`), 2);
+    assert.equal(await n(`SELECT count(*)::int AS n FROM transactions WHERE user_id IS NULL`), 3);
+    await check.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -41,6 +41,49 @@ test("0002_users.sql exists and every migration is idempotent (re-applied on eve
   await client.close();
 });
 
+test("migrations apply cleanly, three times over, to a DB that already holds legacy duplicate categories", async () => {
+  const client = new PGlite();
+  try {
+    // A pre-multi-user database: only 0000 and 0001, with rows that differ only by case.
+    for (const f of ["0000_init.sql", "0001_savings.sql"]) {
+      await client.exec(readFileSync(new URL(f, dir), "utf8"));
+    }
+    await client.exec(`
+      INSERT INTO categories (id, name) VALUES
+        ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', 'Food'),
+        ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2', 'food'),
+        ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3', 'Uncategorized'),
+        ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4', 'Uncategorized');
+      INSERT INTO transactions (amount_cents, category_id, date) VALUES
+        (1, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', '2026-11-01'),
+        (2, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2', '2026-11-02'),
+        (3, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4', '2026-11-03');
+    `);
+    await migrate(client);
+    await migrate(client);
+    await migrate(client);
+    // The migration only adds structure: legacy rows are untouched and still unowned.
+    const n = async (q: string) => Number((await client.query<{ n: number }>(q)).rows[0].n);
+    assert.equal(await n(`SELECT count(*)::int AS n FROM categories WHERE user_id IS NULL`), 4);
+    assert.equal(await n(`SELECT count(*)::int AS n FROM transactions WHERE user_id IS NULL`), 3);
+  } finally {
+    await client.close();
+  }
+});
+
+test("setup_lock is a single-row marker: id must be 1 and can be taken only once", async () => {
+  await withDb(async (c) => {
+    const empty = await c.query(`SELECT 1 FROM setup_lock`);
+    assert.equal(empty.rows.length, 0, "starts empty");
+    await c.query(`INSERT INTO setup_lock (id) VALUES (1)`);
+    await assert.rejects(() => c.query(`INSERT INTO setup_lock (id) VALUES (1)`), /duplicate key|unique/i);
+    await assert.rejects(() => c.query(`INSERT INTO setup_lock (id) VALUES (2)`), /check constraint/i);
+    // This is the form createFirstAdmin uses: the loser gets no row back.
+    const again = await c.query(`INSERT INTO setup_lock (id) VALUES (1) ON CONFLICT DO NOTHING RETURNING id`);
+    assert.equal(again.rows.length, 0);
+  });
+});
+
 test("users table: defaults, case-sensitive unique username index", async () => {
   await withDb(async (c) => {
     const r = await c.query<{ is_admin: boolean; id: string; created_at: unknown }>(

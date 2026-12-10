@@ -1,6 +1,7 @@
 import { and, asc, count, eq, isNull, ne, sql } from "drizzle-orm";
 import { getDb } from "../db/index.ts";
 import { categories, savingsGoals, transactions, users } from "../db/schema.ts";
+import { mergeLegacyCategories } from "../db/merge-legacy-categories.ts";
 import { DEMO_USER_ID } from "../constants.ts";
 import { hashPassword, validatePasswordRules, verifyPasswordHash } from "../password.ts";
 
@@ -102,14 +103,43 @@ export async function countRealUsers(): Promise<number> {
   return Number(row?.n ?? 0);
 }
 
+/** Rows of a raw `db.execute` result, whichever driver (Neon: `{ rows }`, others: array). */
+function rowsOf<T>(result: unknown): T[] {
+  if (Array.isArray(result)) return result as T[];
+  const rows = (result as { rows?: unknown } | null)?.rows;
+  return Array.isArray(rows) ? (rows as T[]) : [];
+}
+
 /**
- * One-time setup: creates the admin only if no real user exists yet. The check and
- * the insert are ONE statement (INSERT ... SELECT ... WHERE NOT EXISTS), so there is
- * no check-then-insert gap in application code, and a second call after setup is
- * refused. Honest limit: under READ COMMITTED, two truly simultaneous statements with
- * DIFFERENT usernames could both see an empty table; the username unique index only
- * stops same-username races. Setup is gated by APP_PASSWORD (caller's job), which is
- * what keeps that window closed in practice.
+ * One-time setup: creates the admin only if setup has never been done and no real user
+ * exists. ONE statement, so it is atomic on Neon HTTP (no interactive transactions):
+ *
+ *   WITH lock AS (INSERT INTO setup_lock (id) SELECT 1 WHERE <setup is open>
+ *                 ON CONFLICT DO NOTHING RETURNING id)
+ *   INSERT INTO users ... SELECT ... FROM lock WHERE NOT EXISTS (real users) ...
+ *
+ * Why a lock row: under READ COMMITTED two simultaneous calls with DIFFERENT usernames
+ * can both see an empty users table (the username unique index only serializes the same
+ * name), so "INSERT ... WHERE NOT EXISTS" alone could create two admins. Both calls also
+ * try to insert setup_lock id = 1; the second blocks on that primary key until the first
+ * commits, then finds the conflict, `lock` returns no row, and it inserts no user. The
+ * lock row and the user commit or roll back together because they are one statement.
+ *
+ * The insert into `lock` repeats the "setup is open" test (no real user, and the chosen
+ * username is not already taken). A data-modifying CTE always runs, whether or not the
+ * main query uses its rows, so without that test a call that then inserts no user (the
+ * reserved username "demo", say) would still commit the lock and close setup forever.
+ *
+ * MANUAL RECOVERY: the lock row is permanent by design ("setup happened once, never
+ * again"). If the only real user is ever removed by hand (v1 has no user deletion) or the
+ * lock is somehow left with no user (only possible if another writer inserted the same
+ * username between this statement's snapshot and its insert), setup stays closed and
+ * /setup will answer "Setup has already been completed." Re-open it with
+ *   DELETE FROM setup_lock;
+ * (with no real user present). That is deliberate: reopening /setup must be a conscious
+ * act by someone with database access, not something the app does by itself.
+ *
+ * Setup is also gated by APP_PASSWORD (the caller's job).
  */
 export async function createFirstAdmin(data: {
   username: string;
@@ -123,19 +153,33 @@ export async function createFirstAdmin(data: {
 
   const passwordHash = await hashPassword(data.password);
   const db = await getDb();
-  const result = (await db.execute(sql`
+  const result = await db.execute(sql`
+    WITH lock AS (
+      INSERT INTO setup_lock (id)
+      SELECT 1
+      WHERE NOT EXISTS (
+        SELECT 1 FROM users WHERE id <> ${DEMO_USER_ID}::uuid OR username = ${username}::text
+      )
+      ON CONFLICT DO NOTHING
+      RETURNING id
+    )
     INSERT INTO users (username, password_hash, is_admin)
     SELECT ${username}::text, ${passwordHash}::text, true
+    FROM lock
     WHERE NOT EXISTS (SELECT 1 FROM users WHERE id <> ${DEMO_USER_ID}::uuid)
     ON CONFLICT (username) DO NOTHING
     RETURNING id
-  `)) as unknown as { rows?: { id: string }[] } | { id: string }[];
-  const rows = Array.isArray(result) ? result : (result.rows ?? []);
+  `);
+  const rows = rowsOf<{ id: string }>(result);
 
   if (rows.length === 0) {
-    // Nothing inserted: either a real user already exists, or the only conflict was
-    // a reserved/taken username (e.g. "demo") while setup is still open.
-    return { error: (await countRealUsers()) > 0 ? SETUP_DONE : USERNAME_TAKEN };
+    // Nothing inserted: setup was already done (a real user exists, or the lock row is
+    // taken, e.g. we lost a race), or the username is reserved/taken (e.g. "demo")
+    // while setup is still open.
+    const done =
+      (await countRealUsers()) > 0 ||
+      rowsOf(await db.execute(sql`SELECT 1 AS held FROM setup_lock LIMIT 1`)).length > 0;
+    return { error: done ? SETUP_DONE : USERNAME_TAKEN };
   }
   const user = await getUserById(rows[0].id);
   if (!user) return { error: "Could not create the account. Try again." };
@@ -143,15 +187,22 @@ export async function createFirstAdmin(data: {
 }
 
 /**
- * Gives every unowned (user_id IS NULL) row to `userId`. Three sequential, idempotent
- * UPDATEs: Neon HTTP has no interactive transactions, and re-running only picks up
+ * Gives every unowned (user_id IS NULL) row to `userId`. Sequential, idempotent
+ * statements: Neon HTTP has no interactive transactions, and re-running only picks up
  * whatever is still unowned. Returns how many rows were claimed in each table.
+ *
+ * Legacy categories can collide on categories_user_name_key (UNIQUE (user_id,
+ * lower(name))): 'Food' and 'food', or two 'Uncategorized' rows left by the old
+ * check-then-insert. Handing them all to one user would fail, so duplicates are merged
+ * first (mergeLegacyCategories), then the three UPDATEs run. If anything stops partway,
+ * calling this again finishes the job.
  */
 export async function claimLegacyRows(
   userId: string,
 ): Promise<{ categories: number; transactions: number; savingsGoals: number }> {
   if (!UUID_RE.test(userId)) throw new Error("claimLegacyRows: userId must be a UUID");
   const db = await getDb();
+  await mergeLegacyCategories(db, userId);
   const claimed = await db
     .update(categories)
     .set({ userId })

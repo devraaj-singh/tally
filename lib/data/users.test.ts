@@ -18,10 +18,14 @@ const {
 } = await import("./users.ts");
 after(() => current.client.close());
 
-/** Empties every table: several tests depend on "no real user exists yet". */
+/**
+ * Empties every table: several tests depend on "no real user exists yet". setup_lock is
+ * not referenced by any foreign key, so TRUNCATE ... users CASCADE does not clear it; a
+ * leftover lock row would (correctly) make every later createFirstAdmin refuse.
+ */
 async function freshDb() {
   await current.client.exec(
-    "TRUNCATE savings_contributions, savings_goals, transactions, categories, users CASCADE",
+    "TRUNCATE savings_contributions, savings_goals, transactions, categories, users, setup_lock CASCADE",
   );
   return current.client;
 }
@@ -288,6 +292,228 @@ test("claimLegacyRows with nothing to claim returns zeros", async () => {
   const admin = await createFirstAdmin({ username: "owner", password: PW });
   assert.ok("user" in admin);
   assert.deepEqual(await claimLegacyRows(admin.user.id), { categories: 0, transactions: 0, savingsGoals: 0 });
+});
+
+// ---------------------------------------------------------------------------
+// Claiming legacy categories that collide on (user_id, lower(name)).
+// Legacy rows are NULL-owned, so they may hold 'Food' and 'food' (and two
+// 'Uncategorized', since ensureUncategorized was check-then-insert). Giving them all
+// to one user violates categories_user_name_key, so they must be merged first.
+// ---------------------------------------------------------------------------
+
+type Client = Awaited<ReturnType<typeof freshDb>>;
+
+async function legacyCategory(c: Client, name: string, createdAt: string, userId: string | null = null) {
+  const r = await c.query<{ id: string }>(
+    `INSERT INTO categories (name, created_at, user_id) VALUES ($1, $2, $3) RETURNING id`,
+    [name, createdAt, userId],
+  );
+  return r.rows[0].id;
+}
+
+async function legacyTx(c: Client, categoryId: string | null, cents: number, userId: string | null = null) {
+  const r = await c.query<{ id: string }>(
+    `INSERT INTO transactions (amount_cents, category_id, date, user_id) VALUES ($1, $2, '2026-11-01', $3) RETURNING id`,
+    [cents, categoryId, userId],
+  );
+  return r.rows[0].id;
+}
+
+const rowsOf = async (c: Client, q: string) => (await c.query<Record<string, unknown>>(q)).rows;
+
+test("claimLegacyRows merges legacy categories that differ only by case or padding; nothing is lost", async () => {
+  const c = await freshDb();
+  const admin = await createFirstAdmin({ username: "owner", password: PW });
+  assert.ok("user" in admin);
+  const uid = admin.user.id;
+
+  // Oldest of each group should survive (created_at, then id).
+  const food = await legacyCategory(c, "Food", "2026-01-01T00:00:00Z");
+  const foodLower = await legacyCategory(c, "food", "2026-01-02T00:00:00Z");
+  const foodPadded = await legacyCategory(c, " FOOD ", "2026-01-03T00:00:00Z");
+  const unc1 = await legacyCategory(c, "Uncategorized", "2026-01-01T00:00:00Z");
+  const unc2 = await legacyCategory(c, "Uncategorized", "2026-01-04T00:00:00Z");
+  const rent = await legacyCategory(c, "Rent", "2026-01-05T00:00:00Z");
+
+  await legacyTx(c, food, 100);
+  await legacyTx(c, foodLower, 200);
+  await legacyTx(c, foodLower, 300);
+  await legacyTx(c, foodPadded, 400);
+  await legacyTx(c, unc1, 10);
+  await legacyTx(c, unc2, 20);
+  await legacyTx(c, rent, 5000);
+  await legacyTx(c, null, 7); // no category at all
+  const totalBefore = Number((await rowsOf(c, `SELECT count(*)::int AS n FROM transactions`))[0].n);
+  const sumBefore = Number((await rowsOf(c, `SELECT sum(amount_cents)::int AS s FROM transactions`))[0].s);
+  assert.equal(totalBefore, 8);
+
+  const counts = await claimLegacyRows(uid); // must not throw a unique violation
+  assert.deepEqual(counts, { categories: 3, transactions: 8, savingsGoals: 0 });
+
+  // Exactly one category per normalized name, all owned by the claimer, oldest survived.
+  const cats = await rowsOf(c, `SELECT id, name, user_id FROM categories ORDER BY name`);
+  assert.equal(cats.length, 3);
+  assert.deepEqual(
+    cats.map((r) => r.id).sort(),
+    [food, unc1, rent].sort(),
+    "the oldest category of each normalized name survives",
+  );
+  assert.ok(cats.every((r) => r.user_id === uid));
+  assert.equal(
+    Number((await rowsOf(c, `SELECT count(DISTINCT lower(btrim(name)))::int AS n FROM categories`))[0].n),
+    3,
+  );
+
+  // Every transaction still exists, is owned, and points at a surviving category.
+  const txs = await rowsOf(c, `SELECT amount_cents, category_id, user_id FROM transactions ORDER BY amount_cents`);
+  assert.equal(txs.length, totalBefore);
+  assert.equal(txs.reduce((s, r) => s + Number(r.amount_cents), 0), sumBefore);
+  assert.ok(txs.every((r) => r.user_id === uid));
+  const byAmount = new Map(txs.map((r) => [Number(r.amount_cents), r.category_id]));
+  for (const a of [100, 200, 300, 400]) assert.equal(byAmount.get(a), food, `tx ${a} -> Food`);
+  for (const a of [10, 20]) assert.equal(byAmount.get(a), unc1, `tx ${a} -> Uncategorized`);
+  assert.equal(byAmount.get(5000), rent);
+  assert.equal(byAmount.get(7), null, "an uncategorized-by-null transaction stays null");
+
+  // A second call is a no-op.
+  const snapshot = JSON.stringify([
+    await rowsOf(c, `SELECT * FROM categories ORDER BY id`),
+    await rowsOf(c, `SELECT * FROM transactions ORDER BY id`),
+  ]);
+  assert.deepEqual(await claimLegacyRows(uid), { categories: 0, transactions: 0, savingsGoals: 0 });
+  assert.equal(
+    JSON.stringify([
+      await rowsOf(c, `SELECT * FROM categories ORDER BY id`),
+      await rowsOf(c, `SELECT * FROM transactions ORDER BY id`),
+    ]),
+    snapshot,
+  );
+});
+
+test("claimLegacyRows merges legacy duplicates into a category the claimer already owns", async () => {
+  const c = await freshDb();
+  const admin = await createFirstAdmin({ username: "owner", password: PW });
+  assert.ok("user" in admin);
+  const uid = admin.user.id;
+
+  // The user's own 'food' is NEWER than the legacy ones, yet it must win: it is theirs.
+  const mine = await legacyCategory(c, "food", "2026-06-01T00:00:00Z", uid);
+  const myTx = await legacyTx(c, mine, 999, uid);
+  const legacyFood = await legacyCategory(c, "Food", "2026-01-01T00:00:00Z");
+  const legacyFood2 = await legacyCategory(c, "FOOD", "2026-01-02T00:00:00Z");
+  const legacyRent = await legacyCategory(c, "Rent", "2026-01-03T00:00:00Z");
+  await legacyTx(c, legacyFood, 100);
+  await legacyTx(c, legacyFood2, 200);
+  await legacyTx(c, legacyRent, 5000);
+
+  const counts = await claimLegacyRows(uid);
+  assert.deepEqual(counts, { categories: 1, transactions: 3, savingsGoals: 0 }, "only Rent is claimed as a category");
+
+  const cats = await rowsOf(c, `SELECT id, name, user_id FROM categories`);
+  assert.equal(cats.length, 2, "legacy Food/FOOD are gone");
+  const byId = new Map(cats.map((r) => [r.id, r]));
+  assert.deepEqual(byId.get(mine), { id: mine, name: "food", user_id: uid }, "the user's own 'food' survives, name unchanged");
+  assert.deepEqual(byId.get(legacyRent), { id: legacyRent, name: "Rent", user_id: uid });
+  const txs = await rowsOf(c, `SELECT id, amount_cents, category_id, user_id FROM transactions ORDER BY amount_cents`);
+  assert.equal(txs.length, 4);
+  for (const t of txs) {
+    assert.equal(t.user_id, uid);
+    assert.equal(t.category_id, Number(t.amount_cents) === 5000 ? legacyRent : mine);
+  }
+  assert.ok(txs.some((t) => t.id === myTx), "the user's own transaction is untouched");
+});
+
+test("claimLegacyRows never touches rows owned by another user, even with the same category names", async () => {
+  const c = await freshDb();
+  const admin = await createFirstAdmin({ username: "owner", password: PW });
+  const other = await createUser({ username: "other", password: PW });
+  assert.ok("user" in admin && "user" in other);
+
+  const theirs = await legacyCategory(c, "food", "2026-02-01T00:00:00Z", other.user.id);
+  const theirTx = await legacyTx(c, theirs, 4242, other.user.id);
+  const legacyA = await legacyCategory(c, "Food", "2026-01-01T00:00:00Z");
+  const legacyB = await legacyCategory(c, "FOOD", "2026-01-02T00:00:00Z");
+  await legacyTx(c, legacyA, 1);
+  await legacyTx(c, legacyB, 2);
+
+  const othersBefore = JSON.stringify([
+    await rowsOf(c, `SELECT * FROM categories WHERE user_id = '${other.user.id}' ORDER BY id`),
+    await rowsOf(c, `SELECT * FROM transactions WHERE user_id = '${other.user.id}' ORDER BY id`),
+  ]);
+
+  const counts = await claimLegacyRows(admin.user.id);
+  assert.deepEqual(counts, { categories: 1, transactions: 2, savingsGoals: 0 });
+
+  // The other user's rows are byte-for-byte unchanged and did not absorb the legacy ones.
+  assert.equal(
+    JSON.stringify([
+      await rowsOf(c, `SELECT * FROM categories WHERE user_id = '${other.user.id}' ORDER BY id`),
+      await rowsOf(c, `SELECT * FROM transactions WHERE user_id = '${other.user.id}' ORDER BY id`),
+    ]),
+    othersBefore,
+  );
+  assert.equal((await rowsOf(c, `SELECT category_id FROM transactions WHERE id = '${theirTx}'`))[0].category_id, theirs);
+  // The claimer got exactly one 'food' (the oldest legacy one) with both transactions.
+  const mine = await rowsOf(c, `SELECT id, name FROM categories WHERE user_id = '${admin.user.id}'`);
+  assert.deepEqual(mine.map((r) => [r.id, r.name]), [[legacyA, "Food"]]);
+  assert.equal(
+    Number((await rowsOf(c, `SELECT count(*)::int AS n FROM transactions WHERE user_id = '${admin.user.id}' AND category_id = '${legacyA}'`))[0].n),
+    2,
+  );
+});
+
+test("claimLegacyRows recovers when an earlier run stopped between 'repoint' and 'delete'", async () => {
+  const c = await freshDb();
+  const admin = await createFirstAdmin({ username: "owner", password: PW });
+  assert.ok("user" in admin);
+  const keep = await legacyCategory(c, "Food", "2026-01-01T00:00:00Z");
+  const dupe = await legacyCategory(c, "food", "2026-01-02T00:00:00Z");
+  await legacyTx(c, keep, 1);
+  await legacyTx(c, dupe, 2);
+  // Simulate a crash after the repoint statement and before the delete statement.
+  await c.query(`UPDATE transactions SET category_id = $1 WHERE category_id = $2`, [keep, dupe]);
+
+  assert.deepEqual(await claimLegacyRows(admin.user.id), { categories: 1, transactions: 2, savingsGoals: 0 });
+  assert.deepEqual((await rowsOf(c, `SELECT id FROM categories`)).map((r) => r.id), [keep]);
+  assert.equal(Number((await rowsOf(c, `SELECT count(*)::int AS n FROM transactions WHERE category_id = '${keep}'`))[0].n), 2);
+});
+
+// ---------------------------------------------------------------------------
+// First-admin race: the setup_lock marker (see createFirstAdmin).
+// PGlite is a single connection, so statements are serialized and a genuinely
+// concurrent run of two createFirstAdmin calls cannot be reproduced here. These tests
+// prove the statement consults and takes the lock; the blocking behaviour itself relies
+// on Postgres' unique-index semantics and has not been exercised against a real server.
+// ---------------------------------------------------------------------------
+
+test("a successful createFirstAdmin leaves exactly one setup_lock row", async () => {
+  const c = await freshDb();
+  assert.equal(Number((await rowsOf(c, `SELECT count(*)::int AS n FROM setup_lock`))[0].n), 0);
+  const a = await createFirstAdmin({ username: "owner", password: PW });
+  assert.ok("user" in a);
+  assert.deepEqual(await rowsOf(c, `SELECT id FROM setup_lock`), [{ id: 1 }]);
+});
+
+test("createFirstAdmin refuses while the setup_lock row exists, even with no users", async () => {
+  const c = await freshDb();
+  await c.exec(`INSERT INTO setup_lock (id) VALUES (1)`);
+  const r = await createFirstAdmin({ username: "owner", password: PW });
+  assert.deepEqual(r, { error: "Setup has already been completed." });
+  assert.equal(await countRealUsers(), 0);
+  assert.equal(Number((await rowsOf(c, `SELECT count(*)::int AS n FROM users`))[0].n), 0, "no user row at all");
+});
+
+test("a refused or invalid createFirstAdmin does not take the lock", async () => {
+  const c = await freshDb();
+  await insertDemoUser();
+  // Invalid input is rejected before any SQL.
+  assert.ok("error" in (await createFirstAdmin({ username: "a b", password: PW })));
+  assert.ok("error" in (await createFirstAdmin({ username: "owner", password: "short" })));
+  // The reserved demo username conflicts; that must not burn the one-time setup.
+  const demo = await createFirstAdmin({ username: "demo", password: PW });
+  assert.deepEqual(demo, { error: "That username is already taken." });
+  assert.equal(Number((await rowsOf(c, `SELECT count(*)::int AS n FROM setup_lock`))[0].n), 0, "no stale lock");
+  assert.ok("user" in (await createFirstAdmin({ username: "owner", password: PW })));
 });
 
 test("changePassword works with the right current password and fails with the wrong one", async () => {

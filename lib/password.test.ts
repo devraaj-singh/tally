@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { scryptSync } from "node:crypto";
-import { hashPassword, verifyPasswordHash, validatePasswordRules } from "./password.ts";
+import { hashPassword, verifyPasswordHash, validatePasswordRules, PASSWORD_MAX_LENGTH } from "./password.ts";
 
 /** Builds a stored hash with explicit scrypt parameters (the format hashPassword emits). */
 function storedWith(password: string, n: number, r: number, p: number) {
@@ -107,6 +107,51 @@ test("parameters are read from the stored string, within a memory cap", async ()
   // a corrupt or hostile stored value must not make the server allocate that much.
   const huge = storedWith("param-honoured-pw", 65536, 16, 1);
   assert.equal(await verifyPasswordHash("param-honoured-pw", huge), false);
+});
+
+test("the same visible password verifies whether it is composed or decomposed (NFC)", async () => {
+  const composed = "caf\u00e9-pass-\u00f1"; // e-acute and n-tilde as single code points
+  const decomposed = "cafe\u0301-pass-n\u0303"; // e + combining acute, n + combining tilde
+  assert.notEqual(composed, decomposed);
+  assert.equal(composed.normalize("NFC"), decomposed.normalize("NFC"));
+
+  const fromComposed = await hashPassword(composed);
+  const fromDecomposed = await hashPassword(decomposed);
+  for (const stored of [fromComposed, fromDecomposed]) {
+    assert.equal(await verifyPasswordHash(composed, stored), true);
+    assert.equal(await verifyPasswordHash(decomposed, stored), true);
+  }
+  // Normalizing must not make different passwords equal.
+  assert.equal(await verifyPasswordHash("cafe-pass-n-", fromComposed), false);
+});
+
+test("passwords longer than the maximum are rejected without hashing the full value", async () => {
+  // A hash made from a 200-char value (hashPassword trusts its caller) must NOT be
+  // matched by that same 200-char value: over-length input is refused, not derived.
+  const long = "a".repeat(200);
+  const stored = await hashPassword(long);
+  assert.equal(await verifyPasswordHash(long, stored), false);
+  // Exactly at the limit still works; one over does not (even if the stored hash is for it).
+  const atLimit = "b".repeat(PASSWORD_MAX_LENGTH);
+  assert.equal(await verifyPasswordHash(atLimit, await hashPassword(atLimit)), true);
+  const over = "b".repeat(PASSWORD_MAX_LENGTH + 1);
+  assert.equal(await verifyPasswordHash(over, await hashPassword(over)), false);
+  // A huge input is refused quickly and without throwing.
+  const t0 = process.hrtime.bigint();
+  assert.equal(await verifyPasswordHash("x".repeat(5_000_000), stored), false);
+  assert.equal(await verifyPasswordHash("x".repeat(5_000_000), null), false);
+  const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+  assert.ok(ms < 5000, `huge inputs took ${ms}ms`);
+});
+
+test("length rules apply to the NFC-normalized password", () => {
+  // 5 visible characters written decomposed are 10 UTF-16 units but only 5 once normalized.
+  assert.equal(typeof validatePasswordRules("e\u0301".repeat(5)), "string");
+  // 100 decomposed characters are 200 units raw, 100 normalized: acceptable.
+  assert.equal(validatePasswordRules("e\u0301".repeat(100)), null);
+  // Too long even after normalizing; and a very large input is refused cheaply.
+  assert.equal(typeof validatePasswordRules("e\u0301".repeat(200)), "string");
+  assert.equal(typeof validatePasswordRules("a".repeat(5_000_000)), "string");
 });
 
 test("validatePasswordRules enforces 8..128 characters", () => {

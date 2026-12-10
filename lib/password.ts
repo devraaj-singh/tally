@@ -7,6 +7,21 @@ import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 export const PASSWORD_MIN_LENGTH = 8;
 export const PASSWORD_MAX_LENGTH = 128;
 
+// Raw input longer than this cannot be a valid password even after NFC normalization:
+// composing shrinks text only a little (at most a few code points become one), nowhere
+// near 8x. Such input is refused without being normalized or hashed, so a huge value
+// never reaches either.
+const RAW_INPUT_CAP = PASSWORD_MAX_LENGTH * 8;
+
+/**
+ * Unicode NFC, applied before every length rule and every derivation, so the same
+ * visible password hashes the same whether the keyboard/OS produced it composed
+ * ("\u00e9") or decomposed ("e\u0301"). Callers must pass inputs <= RAW_INPUT_CAP.
+ */
+function normalizePassword(password: string): string {
+  return password.normalize("NFC");
+}
+
 // Stored format: scrypt$N$r$p$<saltB64>$<hashB64>. Parameters are read back from
 // the string, so they can be raised later without invalidating existing hashes.
 const SCRYPT_N = 16384;
@@ -65,10 +80,10 @@ function parseStored(stored: string | null | undefined): Parsed | null {
   return { n, r, p, salt, hash };
 }
 
-/** Hash a password with a fresh random salt. Callers validate the rules first. */
+/** Hash a password (NFC-normalized) with a fresh random salt. Callers validate the rules first. */
 export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(SALT_BYTES);
-  const key = await derive(password, salt, SCRYPT_N, SCRYPT_R, SCRYPT_P, KEY_BYTES);
+  const key = await derive(normalizePassword(password), salt, SCRYPT_N, SCRYPT_R, SCRYPT_P, KEY_BYTES);
   return ["scrypt", SCRYPT_N, SCRYPT_R, SCRYPT_P, salt.toString("base64"), key.toString("base64")].join("$");
 }
 
@@ -79,22 +94,37 @@ const DUMMY_SALT = Buffer.alloc(SALT_BYTES, 0x5a);
  * True only if `password` matches `stored`. When `stored` is null/undefined/malformed
  * (unknown username, the demo user's "!" hash, a corrupted row) it still performs a
  * full scrypt derivation and returns false, so login timing does not reveal which
- * usernames exist.
+ * usernames exist. The password is NFC-normalized first. One longer than
+ * PASSWORD_MAX_LENGTH can never be valid: it gets the same dummy derivation, on a
+ * truncated copy, and false, so scrypt never hashes an attacker-sized input.
  */
 export async function verifyPasswordHash(
   password: string,
   stored: string | null | undefined,
 ): Promise<boolean> {
-  const parsed = typeof password === "string" ? parseStored(stored) : null;
+  // `password` is not a string only if a caller cast away the type (e.g. a missing
+  // form field); treat it as a failed login rather than letting scrypt throw.
+  let pw = "";
+  let tooLong = false;
+  if (typeof password === "string") {
+    if (password.length > RAW_INPUT_CAP) {
+      tooLong = true;
+      pw = password.slice(0, PASSWORD_MAX_LENGTH);
+    } else {
+      pw = normalizePassword(password);
+      if (pw.length > PASSWORD_MAX_LENGTH) {
+        tooLong = true;
+        pw = pw.slice(0, PASSWORD_MAX_LENGTH);
+      }
+    }
+  }
+  const parsed = typeof password === "string" && !tooLong ? parseStored(stored) : null;
   if (!parsed) {
-    // `password` is not a string only if a caller cast away the type (e.g. a missing
-    // form field); treat it as a failed login rather than letting scrypt throw.
-    const pw = typeof password === "string" ? password : "";
     await derive(pw, DUMMY_SALT, SCRYPT_N, SCRYPT_R, SCRYPT_P, KEY_BYTES);
     return false;
   }
   try {
-    const key = await derive(password, parsed.salt, parsed.n, parsed.r, parsed.p, parsed.hash.length);
+    const key = await derive(pw, parsed.salt, parsed.n, parsed.r, parsed.p, parsed.hash.length);
     // Same length by construction (keyLen = stored hash length), as timingSafeEqual requires.
     return timingSafeEqual(key, parsed.hash);
   } catch {
@@ -102,14 +132,19 @@ export async function verifyPasswordHash(
   }
 }
 
-/** Returns a user-facing error message, or null if the password is acceptable. */
+/**
+ * Returns a user-facing error message, or null if the password is acceptable. Length is
+ * measured on the NFC-normalized form, the same form that is hashed.
+ */
 export function validatePasswordRules(password: string): string | null {
   if (typeof password !== "string") return "Enter a password.";
   // .length (UTF-16 units) matches what the browser's minLength/maxLength attributes count.
-  if (password.length < PASSWORD_MIN_LENGTH) {
+  // A huge input is rejected before normalizing it.
+  const length = password.length > RAW_INPUT_CAP ? password.length : normalizePassword(password).length;
+  if (length < PASSWORD_MIN_LENGTH) {
     return `Password must be at least ${PASSWORD_MIN_LENGTH} characters.`;
   }
-  if (password.length > PASSWORD_MAX_LENGTH) {
+  if (length > PASSWORD_MAX_LENGTH) {
     return `Password must be at most ${PASSWORD_MAX_LENGTH} characters.`;
   }
   return null;
