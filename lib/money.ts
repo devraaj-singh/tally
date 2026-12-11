@@ -29,3 +29,20 @@ export function formatCents(cents: number): string {
   const frac = String(abs % 100).padStart(2, "0");
   return `${sign}${whole}.${frac}`;
 }
+
+const CURRENCY_SYMBOLS: Record<string, string> = {
+  USD: "$",
+  EUR: "€",
+  GBP: "£",
+  CAD: "CA$",
+  AUD: "A$",
+  INR: "₹",
+  JPY: "¥",
+  SGD: "S$",
+  MYR: "RM",
+};
+
+export function currencySymbol(code?: string | null): string {
+  if (!code) return "$";
+  return CURRENCY_SYMBOLS[code.toUpperCase()] ?? "$";
+}

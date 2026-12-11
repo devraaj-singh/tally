@@ -559,7 +559,38 @@ test("no PublicUser ever carries a password hash", async () => {
   ];
   assert.ok(users.length >= 5);
   for (const u of users) {
-    assert.deepEqual(Object.keys(u).sort(), ["createdAt", "id", "isAdmin", "username"]);
+    assert.deepEqual(Object.keys(u).sort(), [
+      "avatarEmoji",
+      "createdAt",
+      "currency",
+      "displayName",
+      "email",
+      "id",
+      "isAdmin",
+      "paymentHandle",
+      "theme",
+      "username",
+    ]);
     assert.ok(!JSON.stringify(u).includes("scrypt"));
   }
+});
+
+test("registerUser creates an account with name + email and authenticates by email", async () => {
+  await freshDb();
+  const { registerUser } = await import("./users.ts");
+  const res = await registerUser({
+    name: "Alex Chen",
+    email: "Alex@Example.com",
+    password: PW,
+  });
+  assert.ok("user" in res);
+  assert.equal(res.user.displayName, "Alex Chen");
+  assert.equal(res.user.email, "alex@example.com");
+
+  const authed = await authenticate("alex@example.com", PW);
+  assert.equal(authed?.id, res.user.id);
+
+  // Duplicate email is rejected
+  const dup = await registerUser({ name: "Other", email: "alex@example.com", password: PW });
+  assert.ok("error" in dup);
 });

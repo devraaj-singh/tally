@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { isAuthorized } from "../../lib/auth-helpers.ts";
+import { getUserId } from "../../lib/current-user.ts";
 import { parseAmountToCents } from "@/lib/money";
 import { resolveCategoryByName } from "@/lib/data/categories";
 import { updateTransaction } from "@/lib/data/transactions";
@@ -12,7 +12,8 @@ const str = (v: FormDataEntryValue | null) => (typeof v === "string" ? v : "");
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 export async function editTransaction(_prev: EditState, formData: FormData): Promise<EditState> {
-  if (!(await isAuthorized())) return { error: "Not authorized" };
+  const userId = await getUserId();
+  if (!userId) return { error: "Not authorized" };
   try {
     const id = str(formData.get("id"));
     if (!id) return { error: "Missing transaction" };
@@ -27,10 +28,10 @@ export async function editTransaction(_prev: EditState, formData: FormData): Pro
     const note = str(formData.get("note")).trim();
 
     // Resolve/create the category last so invalid input never leaves an orphan tag.
-    const category = await resolveCategoryByName(str(formData.get("category")));
+    const category = await resolveCategoryByName(userId, str(formData.get("category")));
     if ("error" in category) return { error: category.error };
 
-    const row = await updateTransaction(id, {
+    const row = await updateTransaction(userId, id, {
       amountCents: parsed.cents,
       categoryId: category.id,
       date,

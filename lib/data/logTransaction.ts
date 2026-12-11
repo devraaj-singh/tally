@@ -13,6 +13,7 @@ export type LogTransactionInput = {
 
 /** Next-free core of the "add" flow: validate, resolve/create the category tag, insert. */
 export async function logTransaction(
+  userId: string,
   input: LogTransactionInput,
 ): Promise<{ error: string } | { ok: true }> {
   const parsed = parseAmountToCents(input.amount);
@@ -24,11 +25,11 @@ export async function logTransaction(
   }
 
   // Resolve/create the category last so invalid input never leaves an orphan tag.
-  const category = await resolveCategoryByName(input.categoryName);
+  const category = await resolveCategoryByName(userId, input.categoryName);
   if ("error" in category) return { error: category.error };
 
   const note = input.note?.trim();
-  await createTransaction({
+  await createTransaction(userId, {
     amountCents: parsed.cents,
     categoryId: category.id,
     date,

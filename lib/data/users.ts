@@ -1,4 +1,4 @@
-import { and, asc, count, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, count, eq, isNull, ne, or, sql } from "drizzle-orm";
 import { getDb } from "../db/index.ts";
 import { categories, savingsGoals, transactions, users } from "../db/schema.ts";
 import { mergeLegacyCategories } from "../db/merge-legacy-categories.ts";
@@ -6,23 +6,48 @@ import { DEMO_USER_ID } from "../constants.ts";
 import { hashPassword, validatePasswordRules, verifyPasswordHash } from "../password.ts";
 
 /** A user as exposed to the rest of the app. Never includes the password hash. */
-export type PublicUser = { id: string; username: string; isAdmin: boolean; createdAt: Date };
+export type PublicUser = {
+  id: string;
+  username: string;
+  email: string | null;
+  isAdmin: boolean;
+  displayName: string | null;
+  avatarEmoji: string | null;
+  paymentHandle: string | null;
+  currency: string;
+  theme: string;
+  createdAt: Date;
+};
 
 const publicColumns = {
   id: users.id,
   username: users.username,
+  email: users.email,
   isAdmin: users.isAdmin,
+  displayName: users.displayName,
+  avatarEmoji: users.avatarEmoji,
+  paymentHandle: users.paymentHandle,
+  currency: users.currency,
+  theme: users.theme,
   createdAt: users.createdAt,
 };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const USERNAME_RE = /^[a-z0-9._-]{3,32}$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const SUPPORTED_CURRENCIES = ["USD", "EUR", "GBP", "CAD", "AUD", "INR", "JPY", "SGD", "MYR"] as const;
+export const SUPPORTED_THEMES = ["system", "light", "dark"] as const;
 
 const USERNAME_TAKEN = "That username is already taken.";
+const EMAIL_TAKEN = "An account with that email already exists.";
 const SETUP_DONE = "Setup has already been completed.";
 
 /** Usernames are stored trimmed and lowercased. */
 export function normalizeUsername(input: string): string {
+  return input.trim().toLowerCase();
+}
+
+export function normalizeEmail(input: string): string {
   return input.trim().toLowerCase();
 }
 
@@ -35,55 +60,166 @@ export function validateUsername(username: string): string | null {
   return null;
 }
 
+export function validateEmail(email: string): string | null {
+  const e = normalizeEmail(email);
+  if (e.length > 254 || !EMAIL_RE.test(e)) {
+    return "Enter a valid email address.";
+  }
+  return null;
+}
+
+function usernameFromEmail(email: string): string {
+  const local = email.split("@")[0].toLowerCase().replace(/[^a-z0-9._-]/g, "");
+  const base = local.length >= 3 ? local.slice(0, 24) : `user${local}`.padEnd(4, "0");
+  return base;
+}
+
 export async function createUser(data: {
   username: string;
   password: string;
+  email?: string | null;
+  displayName?: string | null;
   isAdmin?: boolean;
 }): Promise<{ user: PublicUser } | { error: string }> {
   const username = normalizeUsername(data.username);
   const usernameError = validateUsername(username);
   if (usernameError) return { error: usernameError };
+  const email = data.email ? normalizeEmail(data.email) : null;
+  if (email) {
+    const emailError = validateEmail(email);
+    if (emailError) return { error: emailError };
+  }
   const passwordError = validatePasswordRules(data.password);
   if (passwordError) return { error: passwordError };
 
   const passwordHash = await hashPassword(data.password);
   const db = await getDb();
-  // ON CONFLICT DO NOTHING (rather than catching error code 23505) keeps this
-  // race-free and independent of how each driver wraps Postgres errors.
+  if (email) {
+    const [existingEmail] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.email, email))
+      .limit(1);
+    if (existingEmail) return { error: EMAIL_TAKEN };
+  }
   const [row] = await db
     .insert(users)
-    .values({ username, passwordHash, isAdmin: data.isAdmin ?? false })
+    .values({
+      username,
+      email,
+      displayName: data.displayName?.trim() || null,
+      passwordHash,
+      isAdmin: data.isAdmin ?? false,
+    })
     .onConflictDoNothing({ target: users.username })
     .returning(publicColumns);
   if (!row) return { error: USERNAME_TAKEN };
   return { user: row };
 }
 
+/** Public sign-up with name, email, and password. Automatically assigns a unique username. */
+export async function registerUser(data: {
+  name: string;
+  email: string;
+  password: string;
+}): Promise<{ user: PublicUser } | { error: string }> {
+  const name = data.name.trim();
+  if (!name) return { error: "Please enter your name." };
+  if (name.length > 60) return { error: "Name must be 60 characters or fewer." };
+
+  const email = normalizeEmail(data.email);
+  const emailError = validateEmail(email);
+  if (emailError) return { error: emailError };
+
+  const passwordError = validatePasswordRules(data.password);
+  if (passwordError) return { error: passwordError };
+
+  const db = await getDb();
+  const [existingEmail] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.email, email))
+    .limit(1);
+  if (existingEmail) return { error: EMAIL_TAKEN };
+
+  const passwordHash = await hashPassword(data.password);
+  const base = usernameFromEmail(email);
+  const isFirstReal = (await countRealUsers()) === 0;
+
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const candidate =
+      attempt === 0 ? base : `${base.slice(0, 24)}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const [row] = await db
+      .insert(users)
+      .values({
+        username: candidate,
+        email,
+        displayName: name,
+        passwordHash,
+        isAdmin: isFirstReal,
+      })
+      .onConflictDoNothing()
+      .returning(publicColumns);
+    if (row) return { user: row };
+    // Check if email collided concurrently
+    const [racedEmail] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.email, email))
+      .limit(1);
+    if (racedEmail) return { error: EMAIL_TAKEN };
+  }
+  return { error: "Could not create your account. Please try again." };
+}
+
 /**
- * Checks a username + password. Returns null on any failure and never reveals which
+ * Checks an email or username + password. Returns null on any failure and never reveals which
  * part failed; when the user does not exist it still does a full scrypt derivation so
- * response time does not leak valid usernames. The demo user can never authenticate.
+ * response time does not leak valid accounts. The demo user can never authenticate.
  */
-export async function authenticate(username: string, password: string): Promise<PublicUser | null> {
-  const normalized = normalizeUsername(username);
+export async function authenticate(identifier: string, password: string): Promise<PublicUser | null> {
+  const normalized = identifier.trim().toLowerCase();
   let row: (PublicUser & { passwordHash: string }) | undefined;
-  if (USERNAME_RE.test(normalized)) {
+  if (EMAIL_RE.test(normalized) || USERNAME_RE.test(normalized)) {
     const db = await getDb();
     [row] = await db
       .select({ ...publicColumns, passwordHash: users.passwordHash })
       .from(users)
-      .where(eq(users.username, normalized))
+      .where(or(eq(users.email, normalized), eq(users.username, normalized)))
       .limit(1);
   }
   const ok = await verifyPasswordHash(password, row?.passwordHash);
   if (!row || !ok || row.id === DEMO_USER_ID) return null;
-  return { id: row.id, username: row.username, isAdmin: row.isAdmin, createdAt: row.createdAt };
+  return {
+    id: row.id,
+    username: row.username,
+    email: row.email,
+    isAdmin: row.isAdmin,
+    displayName: row.displayName,
+    avatarEmoji: row.avatarEmoji,
+    paymentHandle: row.paymentHandle,
+    currency: row.currency,
+    theme: row.theme,
+    createdAt: row.createdAt,
+  };
 }
 
 export async function getUserById(id: string): Promise<PublicUser | undefined> {
   if (!UUID_RE.test(id)) return undefined;
   const db = await getDb();
   const [row] = await db.select(publicColumns).from(users).where(eq(users.id, id)).limit(1);
+  return row;
+}
+
+export async function getUserByUsername(username: string): Promise<PublicUser | undefined> {
+  const normalized = normalizeUsername(username);
+  if (!USERNAME_RE.test(normalized)) return undefined;
+  const db = await getDb();
+  const [row] = await db
+    .select(publicColumns)
+    .from(users)
+    .where(eq(users.username, normalized))
+    .limit(1);
   return row;
 }
 
@@ -251,4 +387,79 @@ export async function changePassword(
   const passwordHash = await hashPassword(newPassword);
   await db.update(users).set({ passwordHash }).where(eq(users.id, userId));
   return { ok: true };
+}
+
+export async function updateProfile(
+  userId: string,
+  data: {
+    displayName?: string | null;
+    avatarEmoji?: string | null;
+    paymentHandle?: string | null;
+    email?: string | null;
+    currency?: string;
+    theme?: string;
+  },
+): Promise<{ user: PublicUser } | { error: string }> {
+  if (!UUID_RE.test(userId)) return { error: "Invalid user" };
+
+  const displayName = data.displayName === undefined ? undefined : data.displayName?.trim() || null;
+  const avatarEmoji = data.avatarEmoji === undefined ? undefined : data.avatarEmoji?.trim() || null;
+  const paymentHandle =
+    data.paymentHandle === undefined ? undefined : data.paymentHandle?.trim() || null;
+  const email = data.email === undefined ? undefined : data.email?.trim().toLowerCase() || null;
+
+  if (displayName && displayName.length > 60) {
+    return { error: "Display name must be 60 characters or fewer." };
+  }
+  if (avatarEmoji && avatarEmoji.length > 16) {
+    return { error: "Avatar emoji must be 16 characters or fewer." };
+  }
+  if (paymentHandle && paymentHandle.length > 60) {
+    return { error: "Payment handle must be 60 characters or fewer." };
+  }
+  if (email) {
+    const emailError = validateEmail(email);
+    if (emailError) return { error: emailError };
+  }
+  if (
+    data.currency !== undefined &&
+    !(SUPPORTED_CURRENCIES as readonly string[]).includes(data.currency)
+  ) {
+    return { error: "Unsupported currency." };
+  }
+  if (data.theme !== undefined && !(SUPPORTED_THEMES as readonly string[]).includes(data.theme)) {
+    return { error: "Unsupported theme." };
+  }
+
+  const patch: Partial<typeof users.$inferInsert> = {};
+  if (displayName !== undefined) patch.displayName = displayName;
+  if (avatarEmoji !== undefined) patch.avatarEmoji = avatarEmoji;
+  if (paymentHandle !== undefined) patch.paymentHandle = paymentHandle;
+  if (email !== undefined) patch.email = email;
+  if (data.currency !== undefined) patch.currency = data.currency;
+  if (data.theme !== undefined) patch.theme = data.theme;
+
+  const db = await getDb();
+  if (email) {
+    const [conflict] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.email, email), ne(users.id, userId)))
+      .limit(1);
+    if (conflict) return { error: EMAIL_TAKEN };
+  }
+
+  if (Object.keys(patch).length === 0) {
+    const existing = await getUserById(userId);
+    if (!existing) return { error: "User not found" };
+    return { user: existing };
+  }
+
+  const [row] = await db
+    .update(users)
+    .set(patch)
+    .where(eq(users.id, userId))
+    .returning(publicColumns);
+  if (!row) return { error: "User not found" };
+  return { user: row };
 }

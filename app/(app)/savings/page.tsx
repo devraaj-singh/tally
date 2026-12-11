@@ -1,10 +1,12 @@
 import SavingsView from "@/components/SavingsView";
+import { requireUserId } from "@/lib/current-user";
 import { listGoals } from "@/lib/data/savings";
 
 export const dynamic = "force-dynamic";
 
 export default async function SavingsPage() {
-  const goals = await listGoals();
+  const userId = await requireUserId();
+  const goals = await listGoals(userId);
   const items = goals.map((g) => ({
     id: g.id,
     name: g.name,

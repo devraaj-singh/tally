@@ -30,7 +30,7 @@ function todayLocal(): string {
 }
 
 /** Active (non-archived) goals with saved total and raw progress ratio. */
-export async function listGoals(): Promise<GoalWithProgress[]> {
+export async function listGoals(userId: string): Promise<GoalWithProgress[]> {
   const db = await getDb();
   const rows = await db
     .select({
@@ -39,7 +39,7 @@ export async function listGoals(): Promise<GoalWithProgress[]> {
     })
     .from(savingsGoals)
     .leftJoin(savingsContributions, eq(savingsContributions.goalId, savingsGoals.id))
-    .where(isNull(savingsGoals.archivedAt))
+    .where(and(eq(savingsGoals.userId, userId), isNull(savingsGoals.archivedAt)))
     .groupBy(savingsGoals.id)
     .orderBy(asc(savingsGoals.createdAt));
   return rows.map(({ goal, saved }) => {
@@ -48,12 +48,13 @@ export async function listGoals(): Promise<GoalWithProgress[]> {
   });
 }
 
-export async function createGoal(data: GoalInput): Promise<SavingsGoal> {
+export async function createGoal(userId: string, data: GoalInput): Promise<SavingsGoal> {
   assertPositiveCents(data.targetCents, "targetCents");
   const db = await getDb();
   const [row] = await db
     .insert(savingsGoals)
     .values({
+      userId,
       name: data.name,
       targetCents: data.targetCents,
       emoji: data.emoji ?? null,
@@ -63,7 +64,11 @@ export async function createGoal(data: GoalInput): Promise<SavingsGoal> {
   return row;
 }
 
-export async function updateGoal(id: string, data: Partial<GoalInput>): Promise<SavingsGoal> {
+export async function updateGoal(
+  userId: string,
+  id: string,
+  data: Partial<GoalInput>,
+): Promise<SavingsGoal | undefined> {
   const patch: Partial<typeof savingsGoals.$inferInsert> = {};
   if (data.name !== undefined) patch.name = data.name;
   if (data.targetCents !== undefined) {
@@ -74,24 +79,42 @@ export async function updateGoal(id: string, data: Partial<GoalInput>): Promise<
   if (data.color !== undefined) patch.color = data.color;
   const db = await getDb();
   if (Object.keys(patch).length === 0) {
-    const [row] = await db.select().from(savingsGoals).where(eq(savingsGoals.id, id));
+    const [row] = await db
+      .select()
+      .from(savingsGoals)
+      .where(and(eq(savingsGoals.id, id), eq(savingsGoals.userId, userId)));
     return row;
   }
-  const [row] = await db.update(savingsGoals).set(patch).where(eq(savingsGoals.id, id)).returning();
+  const [row] = await db
+    .update(savingsGoals)
+    .set(patch)
+    .where(and(eq(savingsGoals.id, id), eq(savingsGoals.userId, userId)))
+    .returning();
   return row;
 }
 
-export async function archiveGoal(id: string): Promise<void> {
+export async function archiveGoal(userId: string, id: string): Promise<void> {
   const db = await getDb();
   await db
     .update(savingsGoals)
     .set({ archivedAt: new Date() })
-    .where(and(eq(savingsGoals.id, id), isNull(savingsGoals.archivedAt)));
+    .where(
+      and(eq(savingsGoals.id, id), eq(savingsGoals.userId, userId), isNull(savingsGoals.archivedAt)),
+    );
 }
 
-export async function addContribution(data: ContributionInput): Promise<SavingsContribution> {
+export async function addContribution(
+  userId: string,
+  data: ContributionInput,
+): Promise<SavingsContribution> {
   assertPositiveCents(data.amountCents, "amountCents");
   const db = await getDb();
+  const [goal] = await db
+    .select({ id: savingsGoals.id })
+    .from(savingsGoals)
+    .where(and(eq(savingsGoals.id, data.goalId), eq(savingsGoals.userId, userId)))
+    .limit(1);
+  if (!goal) throw new Error("Goal not found");
   const [row] = await db
     .insert(savingsContributions)
     .values({
@@ -104,9 +127,18 @@ export async function addContribution(data: ContributionInput): Promise<SavingsC
   return row;
 }
 
-/** Newest first (by date, then creation time). */
-export async function listContributions(goalId: string): Promise<SavingsContribution[]> {
+/** Newest first (by date, then creation time). Returns empty if goal is not owned by userId. */
+export async function listContributions(
+  userId: string,
+  goalId: string,
+): Promise<SavingsContribution[]> {
   const db = await getDb();
+  const [goal] = await db
+    .select({ id: savingsGoals.id })
+    .from(savingsGoals)
+    .where(and(eq(savingsGoals.id, goalId), eq(savingsGoals.userId, userId)))
+    .limit(1);
+  if (!goal) return [];
   return db
     .select()
     .from(savingsContributions)

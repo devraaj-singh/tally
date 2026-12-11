@@ -2,10 +2,12 @@ import { NextResponse, type NextRequest } from "next/server";
 import { DEMO_MODE, missingProductionEnv } from "./lib/constants.ts";
 import { SESSION_COOKIE, isValidSession } from "./lib/auth.ts";
 
-// Paths that never require a session: the login page itself and static assets.
+// Paths that never require a session: login, signup, one-time setup, and static assets.
 function isPublicPath(pathname: string): boolean {
   return (
     pathname === "/login" ||
+    pathname === "/signup" ||
+    pathname === "/setup" ||
     pathname.startsWith("/_next/") ||
     pathname === "/favicon.ico" ||
     pathname === "/manifest.webmanifest" ||

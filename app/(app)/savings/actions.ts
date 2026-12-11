@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { isAuthorized } from "../../../lib/auth-helpers.ts";
+import { getUserId } from "../../../lib/current-user.ts";
 import { parseAmountToCents } from "@/lib/money";
 import { addContribution, archiveGoal, createGoal } from "@/lib/data/savings";
 
@@ -17,7 +17,8 @@ function refresh() {
 }
 
 export async function createSavingsGoal(formData: FormData): Promise<SavingsResult> {
-  if (!(await isAuthorized())) return { error: "Not authorized" };
+  const userId = await getUserId();
+  if (!userId) return { error: "Not authorized" };
   const name = str(formData.get("name")).trim();
   if (name === "") return { error: "Enter a goal name" };
   if (name.length > 60) return { error: "Name must be 60 characters or fewer" };
@@ -29,7 +30,7 @@ export async function createSavingsGoal(formData: FormData): Promise<SavingsResu
   const emoji = str(formData.get("emoji")).trim();
   if (emoji.length > 16) return { error: "Pick a single emoji" };
   try {
-    await createGoal({ name, targetCents: target.cents, emoji: emoji || null, color: color || null });
+    await createGoal(userId, { name, targetCents: target.cents, emoji: emoji || null, color: color || null });
   } catch {
     return { error: "Could not create goal" };
   }
@@ -38,7 +39,8 @@ export async function createSavingsGoal(formData: FormData): Promise<SavingsResu
 }
 
 export async function addSavingsContribution(formData: FormData): Promise<SavingsResult> {
-  if (!(await isAuthorized())) return { error: "Not authorized" };
+  const userId = await getUserId();
+  if (!userId) return { error: "Not authorized" };
   const goalId = str(formData.get("goalId"));
   if (goalId === "") return { error: "Missing goal" };
   const amount = parseAmountToCents(str(formData.get("amount")));
@@ -48,7 +50,7 @@ export async function addSavingsContribution(formData: FormData): Promise<Saving
   if (!DATE.test(date)) return { error: "Pick a valid date" };
   const note = str(formData.get("note")).trim().slice(0, 200);
   try {
-    await addContribution({ goalId, amountCents: amount.cents, date, note: note || null });
+    await addContribution(userId, { goalId, amountCents: amount.cents, date, note: note || null });
   } catch {
     return { error: "Could not add contribution" };
   }
@@ -57,10 +59,11 @@ export async function addSavingsContribution(formData: FormData): Promise<Saving
 }
 
 export async function archiveSavingsGoal(goalId: string): Promise<SavingsResult> {
-  if (!(await isAuthorized())) return { error: "Not authorized" };
+  const userId = await getUserId();
+  if (!userId) return { error: "Not authorized" };
   if (!goalId) return { error: "Missing goal" };
   try {
-    await archiveGoal(goalId);
+    await archiveGoal(userId, goalId);
   } catch {
     return { error: "Could not archive goal" };
   }

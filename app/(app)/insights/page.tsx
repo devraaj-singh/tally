@@ -1,8 +1,10 @@
 import Link from "next/link";
 import CategoryBar from "@/components/CategoryBar";
 import { getActiveMonth } from "@/lib/active-date";
-import { formatCents } from "@/lib/money";
+import { requireUserId } from "@/lib/current-user";
+import { currencySymbol, formatCents } from "@/lib/money";
 import { breakdownByCategory, monthlyTotalCents } from "@/lib/data/transactions";
+import { getUserById } from "@/lib/data/users";
 
 export const dynamic = "force-dynamic";
 
@@ -19,9 +21,15 @@ export default async function InsightsPage({
 }: {
   searchParams: Promise<{ month?: string }>;
 }) {
+  const userId = await requireUserId();
   const sp = await searchParams;
   const month = await getActiveMonth(sp.month);
-  const [rows, total] = await Promise.all([breakdownByCategory(month), monthlyTotalCents(month)]);
+  const [rows, total, user] = await Promise.all([
+    breakdownByCategory(userId, month),
+    monthlyTotalCents(userId, month),
+    getUserById(userId),
+  ]);
+  const sym = currencySymbol(user?.currency);
   const shown = rows.filter((r) => r.totalCents > 0);
   const categorized = shown.reduce((s, r) => s + r.totalCents, 0);
   const leftover = Math.max(0, total - categorized);
@@ -30,8 +38,20 @@ export default async function InsightsPage({
   const bars = shown.map((r, i) => (i === realUncatIdx ? { ...r, totalCents: r.totalCents + leftover } : r));
   const uncategorized = realUncatIdx >= 0 ? 0 : leftover;
   const pct = (cents: number) => (total > 0 ? (cents / total) * 100 : 0);
-  const monthLabel = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, 1))
+  const yearNum = Number(month.slice(0, 4));
+  const monthNum = Number(month.slice(5, 7));
+  const monthLabel = new Date(Date.UTC(yearNum, monthNum - 1, 1))
     .toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+
+  // Projected end-of-month spend when viewing the current calendar month
+  const now = new Date();
+  const currentMonthStr = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
+  const daysInMonth = new Date(Date.UTC(yearNum, monthNum, 0)).getUTCDate();
+  const dayOfMonth = Math.max(1, now.getUTCDate());
+  const projectedCents =
+    month === currentMonthStr && total > 0 ? Math.round((total / dayOfMonth) * daysInMonth) : null;
+  const budgeted = bars.filter((b) => b.monthlyBudgetCents && b.monthlyBudgetCents > 0);
+
   const arrow =
     "flex h-10 w-10 items-center justify-center rounded-full bg-white text-slate-600 ring-1 ring-slate-200 active:bg-slate-100";
 
@@ -50,10 +70,61 @@ export default async function InsightsPage({
       <div className="mb-6 text-center">
         <p className="text-sm font-medium text-slate-500">Total spent</p>
         <p className="font-display text-5xl font-semibold text-slate-900">
-          <span className="text-accent-600">$</span>
+          <span className="text-accent-600">{sym}</span>
           {formatCents(total)}
         </p>
+        {projectedCents !== null && (
+          <p className="mt-1.5 text-xs font-medium text-slate-500">
+            Projected month-end:{" "}
+            <span className="font-semibold text-slate-800">
+              {sym}
+              {formatCents(projectedCents)}
+            </span>{" "}
+            (day {dayOfMonth} of {daysInMonth})
+          </p>
+        )}
       </div>
+
+      {budgeted.length > 0 && (
+        <section className="mb-6 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200" aria-labelledby="budgets-heading">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 id="budgets-heading" className="font-display text-sm font-semibold text-slate-900">
+              Monthly budgets
+            </h2>
+            <Link href="/categories" className="text-xs font-semibold text-accent-700 hover:underline">
+              Edit caps
+            </Link>
+          </div>
+          <ul className="space-y-3">
+            {budgeted.map((b) => {
+              const cap = b.monthlyBudgetCents!;
+              const ratio = Math.min(100, Math.round((b.totalCents / cap) * 100));
+              const over = b.totalCents > cap;
+              const warn = !over && ratio >= 80;
+              return (
+                <li key={b.categoryId}>
+                  <div className="flex items-center justify-between text-xs font-medium">
+                    <span className="text-slate-800">
+                      {b.emoji ?? "🏷️"} {b.name}
+                    </span>
+                    <span className={over ? "font-semibold text-red-600" : warn ? "font-semibold text-amber-600" : "text-slate-600"}>
+                      {sym}
+                      {formatCents(b.totalCents)} / {sym}
+                      {formatCents(cap)}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                    <div
+                      className={`h-full rounded-full ${over ? "bg-red-500" : warn ? "bg-amber-500" : "bg-accent-600"}`}
+                      style={{ width: `${ratio}%` }}
+                    />
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
 
       {total <= 0 ? (
         <div className="rounded-3xl bg-white p-8 text-center ring-1 ring-slate-100">

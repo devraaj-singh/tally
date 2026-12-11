@@ -1,9 +1,12 @@
 import Link from "next/link";
+import ExportButtons from "@/components/ExportButtons";
 import TransactionList from "@/components/TransactionList";
 import { getActiveMonth } from "@/lib/active-date";
-import { formatCents } from "@/lib/money";
+import { requireUserId } from "@/lib/current-user";
+import { currencySymbol, formatCents } from "@/lib/money";
 import { listCategories } from "@/lib/data/categories";
 import { listTransactions } from "@/lib/data/transactions";
+import { getUserById } from "@/lib/data/users";
 
 export const dynamic = "force-dynamic";
 
@@ -23,11 +26,17 @@ export default async function HistoryPage({
 }: {
   searchParams: Promise<{ month?: string; categoryId?: string }>;
 }) {
+  const userId = await requireUserId();
   const sp = await searchParams;
   const month = await getActiveMonth(sp.month);
   // The category filter depends on the categories list, so fetch the whole month alongside it
   // (concurrently) and narrow in memory afterwards; a month's transactions are a small list.
-  const [categories, monthTxs] = await Promise.all([listCategories(), listTransactions({ month })]);
+  const [categories, monthTxs, user] = await Promise.all([
+    listCategories(userId),
+    listTransactions(userId, { month }),
+    getUserById(userId),
+  ]);
+  const sym = currencySymbol(user?.currency);
   // Ignore unknown/garbage category ids rather than filtering with them.
   const categoryId = categories.some((c) => c.id === sp.categoryId) ? sp.categoryId : undefined;
   const txs = categoryId ? monthTxs.filter((t) => t.categoryId === categoryId) : monthTxs;
@@ -66,13 +75,24 @@ export default async function HistoryPage({
         ))}
       </div>
 
-      <p className="mb-4 text-sm font-medium text-slate-500">
-        {txs.length} {txs.length === 1 ? "transaction" : "transactions"} &middot;{" "}
-        <span className="font-display font-semibold text-slate-900">
-          <span className="text-accent-600">$</span>
-          {formatCents(total)}
-        </span>
-      </p>
+      <div className="mb-4 flex items-center justify-between gap-2">
+        <p className="text-sm font-medium text-slate-500">
+          {txs.length} {txs.length === 1 ? "transaction" : "transactions"} &middot;{" "}
+          <span className="font-display font-semibold text-slate-900">
+            <span className="text-accent-600">{sym}</span>
+            {formatCents(total)}
+          </span>
+        </p>
+        <ExportButtons
+          month={month}
+          items={txs.map((t) => ({
+            date: t.date,
+            category: (t.categoryId && names.get(t.categoryId)) || "Uncategorized",
+            amount: formatCents(t.amountCents),
+            note: t.note,
+          }))}
+        />
+      </div>
 
       <TransactionList
         categories={categories.map((c) => c.name)}

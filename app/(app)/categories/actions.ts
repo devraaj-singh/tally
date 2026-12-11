@@ -1,8 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { isAuthorized } from "../../../lib/auth-helpers.ts";
+import { getUserId } from "../../../lib/current-user.ts";
 import { parseCategoryInput } from "@/lib/category-input";
+import { parseAmountToCents } from "@/lib/money";
 import {
   UNCATEGORIZED_NAME,
   createCategory,
@@ -16,6 +17,12 @@ export type CategoryResult = { error?: string; ok?: true };
 
 const str = (v: FormDataEntryValue | null) => (typeof v === "string" ? v : "");
 
+function parseOptionalBudget(raw: string): { cents: number | null } | { error: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) return { cents: null };
+  return parseAmountToCents(trimmed);
+}
+
 function refresh() {
   revalidatePath("/");
   revalidatePath("/categories");
@@ -23,14 +30,15 @@ function refresh() {
   revalidatePath("/history");
 }
 
-async function nameTaken(name: string, exceptId?: string) {
-  return (await listCategories()).some(
+async function nameTaken(userId: string, name: string, exceptId?: string) {
+  return (await listCategories(userId)).some(
     (c) => c.id !== exceptId && c.name.trim().toLowerCase() === name.toLowerCase(),
   );
 }
 
 export async function addCategory(formData: FormData): Promise<CategoryResult> {
-  if (!(await isAuthorized())) return { error: "Not authorized" };
+  const userId = await getUserId();
+  if (!userId) return { error: "Not authorized" };
   try {
     const parsed = parseCategoryInput({
       name: str(formData.get("name")),
@@ -38,12 +46,14 @@ export async function addCategory(formData: FormData): Promise<CategoryResult> {
       color: str(formData.get("color")),
     });
     if ("error" in parsed) return { error: parsed.error };
-    await ensureUncategorized();
+    const budget = parseOptionalBudget(str(formData.get("monthlyBudget")));
+    if ("error" in budget) return { error: budget.error };
+    await ensureUncategorized(userId);
     if (parsed.name.trim().toLowerCase() === UNCATEGORIZED_NAME.toLowerCase()) {
       return { error: "That category already exists" };
     }
-    if (await nameTaken(parsed.name)) return { error: "That category already exists" };
-    await createCategory(parsed);
+    if (await nameTaken(userId, parsed.name)) return { error: "That category already exists" };
+    await createCategory(userId, { ...parsed, monthlyBudgetCents: budget.cents });
   } catch {
     return { error: "Could not add category. Try again." };
   }
@@ -52,7 +62,8 @@ export async function addCategory(formData: FormData): Promise<CategoryResult> {
 }
 
 export async function editCategory(formData: FormData): Promise<CategoryResult> {
-  if (!(await isAuthorized())) return { error: "Not authorized" };
+  const userId = await getUserId();
+  if (!userId) return { error: "Not authorized" };
   try {
     const id = str(formData.get("id"));
     if (!id) return { error: "Missing category" };
@@ -62,13 +73,15 @@ export async function editCategory(formData: FormData): Promise<CategoryResult> 
       color: str(formData.get("color")),
     });
     if ("error" in parsed) return { error: parsed.error };
-    const current = (await listCategories()).find((c) => c.id === id);
+    const budget = parseOptionalBudget(str(formData.get("monthlyBudget")));
+    if ("error" in budget) return { error: budget.error };
+    const current = (await listCategories(userId)).find((c) => c.id === id);
     if (!current) return { error: "Category not found" };
     if (current.name === UNCATEGORIZED_NAME && parsed.name !== UNCATEGORIZED_NAME) {
       return { error: "Uncategorized can't be renamed" };
     }
-    if (await nameTaken(parsed.name, id)) return { error: "That category already exists" };
-    await updateCategory(id, parsed);
+    if (await nameTaken(userId, parsed.name, id)) return { error: "That category already exists" };
+    await updateCategory(userId, id, { ...parsed, monthlyBudgetCents: budget.cents });
   } catch {
     return { error: "Could not save changes. Try again." };
   }
@@ -77,13 +90,14 @@ export async function editCategory(formData: FormData): Promise<CategoryResult> 
 }
 
 export async function removeCategory(id: string): Promise<CategoryResult> {
-  if (!(await isAuthorized())) return { error: "Not authorized" };
+  const userId = await getUserId();
+  if (!userId) return { error: "Not authorized" };
   try {
     if (!id) return { error: "Missing category" };
-    const current = (await listCategories()).find((c) => c.id === id);
+    const current = (await listCategories(userId)).find((c) => c.id === id);
     if (!current) return { error: "Category not found" };
     if (current.name === UNCATEGORIZED_NAME) return { error: "Uncategorized can't be deleted" };
-    await deleteCategory(id);
+    await deleteCategory(userId, id);
   } catch {
     return { error: "Could not delete category. Try again." };
   }

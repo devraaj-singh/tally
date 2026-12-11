@@ -1,15 +1,18 @@
 import CategoryEditor from "@/components/CategoryEditor";
+import { requireUserId } from "@/lib/current-user";
 import { listCategories, UNCATEGORIZED_NAME } from "@/lib/data/categories";
 
 export const dynamic = "force-dynamic";
 
 export default async function CategoriesPage() {
-  const rows = await listCategories();
+  const userId = await requireUserId();
+  const rows = await listCategories(userId);
   const items = rows.map((c) => ({
     id: c.id,
     name: c.name,
     emoji: c.emoji,
     color: c.color,
+    monthlyBudgetCents: c.monthlyBudgetCents,
     protected: c.name === UNCATEGORIZED_NAME,
   }));
   return (

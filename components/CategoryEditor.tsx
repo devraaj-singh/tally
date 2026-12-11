@@ -4,12 +4,14 @@ import { useState, useTransition } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { addCategory, editCategory, removeCategory } from "@/app/(app)/categories/actions";
 import { CATEGORY_COLORS, CATEGORY_EMOJIS } from "@/lib/category-input";
+import { formatCents } from "@/lib/money";
 
 export type CategoryItem = {
   id: string;
   name: string;
   emoji: string | null;
   color: string | null;
+  monthlyBudgetCents?: number | null;
   protected: boolean;
 };
 
@@ -53,7 +55,7 @@ function Picker({
 function Form({
   initial, id, submitLabel, onDone,
 }: {
-  initial: { name: string; emoji: string; color: string };
+  initial: { name: string; emoji: string; color: string; monthlyBudget: string };
   id?: string;
   submitLabel: string;
   onDone: () => void;
@@ -61,6 +63,7 @@ function Form({
   const [name, setName] = useState(initial.name);
   const [emoji, setEmoji] = useState(initial.emoji);
   const [color, setColor] = useState(initial.color);
+  const [monthlyBudget, setMonthlyBudget] = useState(initial.monthlyBudget);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
@@ -70,6 +73,7 @@ function Form({
     fd.set("name", name);
     fd.set("emoji", emoji);
     fd.set("color", color);
+    fd.set("monthlyBudget", monthlyBudget);
     start(async () => {
       const res = await (id ? editCategory(fd) : addCategory(fd));
       if (res.error) setError(res.error);
@@ -85,6 +89,14 @@ function Form({
         placeholder="Category name"
         maxLength={40}
         aria-label="Category name"
+        className="w-full rounded-xl bg-slate-50 px-3 py-2.5 text-base ring-1 ring-slate-200 focus:outline-none focus:ring-2 focus:ring-accent-500"
+      />
+      <input
+        value={monthlyBudget}
+        onChange={(e) => setMonthlyBudget(e.target.value)}
+        inputMode="decimal"
+        placeholder="Monthly budget cap (optional, e.g. 300)"
+        aria-label="Monthly budget"
         className="w-full rounded-xl bg-slate-50 px-3 py-2.5 text-base ring-1 ring-slate-200 focus:outline-none focus:ring-2 focus:ring-accent-500"
       />
       <Picker emoji={emoji} color={color} onEmoji={setEmoji} onColor={setColor} />
@@ -113,7 +125,12 @@ function Row({ item }: { item: CategoryItem }) {
     return (
       <Form
         id={item.id}
-        initial={{ name: item.name, emoji: item.emoji ?? "", color: item.color ?? CATEGORY_COLORS[0] }}
+        initial={{
+          name: item.name,
+          emoji: item.emoji ?? "",
+          color: item.color ?? CATEGORY_COLORS[0],
+          monthlyBudget: item.monthlyBudgetCents ? formatCents(item.monthlyBudgetCents) : "",
+        }}
         submitLabel="Save"
         onDone={() => setEditing(false)}
       />
@@ -132,7 +149,12 @@ function Row({ item }: { item: CategoryItem }) {
       <div className="flex items-center gap-3">
         <span className="text-xl" aria-hidden="true">{item.emoji ?? "🏷️"}</span>
         <span className="h-3.5 w-3.5 rounded-full" style={{ backgroundColor: item.color ?? FALLBACK_COLOR }} aria-hidden="true" />
-        <span className="flex-1 truncate font-medium text-slate-900">{item.name}</span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-medium text-slate-900">{item.name}</p>
+          {item.monthlyBudgetCents ? (
+            <p className="text-xs text-slate-500">Budget: ${formatCents(item.monthlyBudgetCents)}/mo</p>
+          ) : null}
+        </div>
         <button type="button" onClick={() => setEditing(true)} className="rounded-lg px-2 py-1 text-sm text-accent-700">
           Edit
         </button>
@@ -180,7 +202,7 @@ export default function CategoryEditor({ categories }: { categories: CategoryIte
       </ul>
       {adding ? (
         <Form
-          initial={{ name: "", emoji: CATEGORY_EMOJIS[0], color: CATEGORY_COLORS[0] }}
+          initial={{ name: "", emoji: CATEGORY_EMOJIS[0], color: CATEGORY_COLORS[0], monthlyBudget: "" }}
           submitLabel="Add category"
           onDone={() => setAdding(false)}
         />
