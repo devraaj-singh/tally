@@ -46,14 +46,16 @@ export default async function HistoryPage({
     .toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
 
   const chip = (active: boolean) =>
-    `shrink-0 rounded-full px-4 py-2 text-sm font-medium transition-colors ${
-      active ? "bg-accent-600 text-white" : "bg-slate-100 text-slate-700 active:bg-slate-200"
+    `shrink-0 min-h-[38px] inline-flex items-center rounded-full px-4 py-1.5 text-sm font-medium transition ${
+      active
+        ? "bg-accent-600 text-white shadow-sm shadow-accent-600/25"
+        : "bg-white text-slate-700 ring-1 ring-slate-200/80 hover:ring-slate-300 active:bg-slate-100"
     }`;
   const arrow =
-    "flex h-10 w-10 items-center justify-center rounded-full bg-white text-slate-600 ring-1 ring-slate-200 active:bg-slate-100";
+    "flex h-11 w-11 items-center justify-center rounded-full bg-white text-lg text-slate-600 shadow-xs ring-1 ring-slate-200/80 transition hover:ring-slate-300 active:scale-95";
 
   return (
-    <main className="mx-auto min-h-dvh max-w-md bg-gradient-to-b from-accent-50/60 to-white px-5 pb-16 pt-6">
+    <main className="mx-auto min-h-dvh max-w-md bg-gradient-to-b from-accent-50/70 via-slate-50/40 to-white px-5 pb-16 pt-5">
       <nav className="mb-5 flex items-center justify-between" aria-label="Month">
         <Link href={href(shiftMonth(month, -1), categoryId)} aria-label="Previous month" className={arrow}>
           &lsaquo;
@@ -64,7 +66,7 @@ export default async function HistoryPage({
         </Link>
       </nav>
 
-      <div className="-mx-5 mb-5 flex gap-2 overflow-x-auto px-5 pb-1" role="group" aria-label="Filter by category">
+      <div className="no-scrollbar -mx-5 mb-5 flex gap-2 overflow-x-auto px-5 pb-1" role="group" aria-label="Filter by category">
         <Link href={href(month)} aria-current={!categoryId} className={chip(!categoryId)}>
           All
         </Link>
@@ -78,7 +80,7 @@ export default async function HistoryPage({
       <div className="mb-4 flex items-center justify-between gap-2">
         <p className="text-sm font-medium text-slate-500">
           {txs.length} {txs.length === 1 ? "transaction" : "transactions"} &middot;{" "}
-          <span className="font-display font-semibold text-slate-900">
+          <span className="font-display font-semibold tabular-nums text-slate-900">
             <span className="text-accent-600">{sym}</span>
             {formatCents(total)}
           </span>

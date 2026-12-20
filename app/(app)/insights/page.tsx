@@ -53,10 +53,10 @@ export default async function InsightsPage({
   const budgeted = bars.filter((b) => b.monthlyBudgetCents && b.monthlyBudgetCents > 0);
 
   const arrow =
-    "flex h-10 w-10 items-center justify-center rounded-full bg-white text-slate-600 ring-1 ring-slate-200 active:bg-slate-100";
+    "flex h-11 w-11 items-center justify-center rounded-full bg-white text-lg text-slate-600 shadow-xs ring-1 ring-slate-200/80 transition hover:ring-slate-300 active:scale-95";
 
   return (
-    <main className="mx-auto min-h-dvh max-w-md bg-gradient-to-b from-accent-50/60 to-white px-5 pb-24 pt-6">
+    <main className="mx-auto min-h-dvh max-w-md bg-gradient-to-b from-accent-50/70 via-slate-50/40 to-white px-5 pb-24 pt-5">
       <nav className="mb-5 flex items-center justify-between" aria-label="Month">
         <Link href={`/insights?month=${shiftMonth(month, -1)}`} aria-label="Previous month" className={arrow}>
           &lsaquo;
@@ -67,16 +67,16 @@ export default async function InsightsPage({
         </Link>
       </nav>
 
-      <div className="mb-6 text-center">
-        <p className="text-sm font-medium text-slate-500">Total spent</p>
-        <p className="font-display text-5xl font-semibold text-slate-900">
+      <div className="mb-6 rounded-3xl bg-white p-5 text-center shadow-[var(--card-shadow)] ring-1 ring-slate-200/80">
+        <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Total spent</p>
+        <p className="mt-1 font-display text-5xl font-semibold tabular-nums tracking-tight text-slate-900">
           <span className="text-accent-600">{sym}</span>
           {formatCents(total)}
         </p>
         {projectedCents !== null && (
-          <p className="mt-1.5 text-xs font-medium text-slate-500">
+          <p className="mt-2 text-xs font-medium text-slate-500">
             Projected month-end:{" "}
-            <span className="font-semibold text-slate-800">
+            <span className="font-semibold tabular-nums text-slate-800">
               {sym}
               {formatCents(projectedCents)}
             </span>{" "}

@@ -8,10 +8,11 @@ import { enqueueOfflineTransaction } from "./OfflineQueueSync";
 
 export default function AddTransactionForm({
   categories,
+  symbol = "$",
 }: {
   categories: string[];
+  symbol?: string;
 }) {
-  const [state, formAction, pending] = useActionState<AddState, FormData>(addTransaction, null);
   // All fields are controlled so React 19's post-action form reset can't wipe
   // the user's input when validation fails.
   const [amount, setAmount] = useState("");
@@ -21,18 +22,26 @@ export default function AddTransactionForm({
   // "" on first render (no hydration mismatch); set to the client's local day after mount.
   const [date, setDate] = useState("");
 
-  useEffect(() => {
-    setDate(new Date().toLocaleDateString("en-CA"));
-  }, []);
+  const [state, formAction, pending] = useActionState<AddState, FormData>(
+    async (prev, formData) => {
+      const result = await addTransaction(prev, formData);
+      if (result?.ok) {
+        setAmount("");
+        setCategory("");
+        setNote("");
+        setOfflineNote("");
+      }
+      return result;
+    },
+    null,
+  );
 
   useEffect(() => {
-    if (state?.ok) {
-      setAmount("");
-      setCategory("");
-      setNote("");
-      setOfflineNote("");
-    }
-  }, [state]);
+    const id = requestAnimationFrame(() => {
+      setDate(new Date().toLocaleDateString("en-CA"));
+    });
+    return () => cancelAnimationFrame(id);
+  }, []);
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     if (typeof navigator !== "undefined" && !navigator.onLine) {
@@ -60,41 +69,43 @@ export default function AddTransactionForm({
     <form
       action={formAction}
       onSubmit={handleSubmit}
-      className="space-y-5 rounded-3xl bg-white p-5 shadow-[0_8px_30px_rgb(15_23_42/0.06)] ring-1 ring-slate-100"
+      className="space-y-4 rounded-3xl bg-white p-5 shadow-[var(--card-shadow)] ring-1 ring-slate-200/80"
     >
-      <AmountInput value={amount} onChange={setAmount} disabled={pending} />
+      <AmountInput value={amount} onChange={setAmount} disabled={pending} symbol={symbol} />
       <CategoryTagInput categories={categories} value={category} onChange={setCategory} />
-      <div className="grid grid-cols-[1fr_auto] gap-3">
+      <div className="grid grid-cols-[1fr_auto] gap-2.5">
         <input
           name="note"
           value={note}
           onChange={(e) => setNote(e.target.value)}
           placeholder="Note (optional)"
+          aria-label="Note"
           autoComplete="off"
-          className="w-full rounded-2xl bg-slate-50 px-4 py-3 text-base ring-1 ring-slate-200 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-accent-500"
+          className="w-full rounded-2xl bg-slate-50 px-4 py-3 text-base ring-1 ring-slate-200/90 placeholder:text-slate-400 transition focus:bg-white focus:outline-none focus:ring-2 focus:ring-accent-500"
         />
         <input
           name="date"
           type="date"
           value={date}
+          aria-label="Date"
           onChange={(e) => setDate(e.target.value)}
-          className="rounded-2xl bg-slate-50 px-3 py-3 text-base ring-1 ring-slate-200 focus:outline-none focus:ring-2 focus:ring-accent-500"
+          className="rounded-2xl bg-slate-50 px-3 py-3 text-base ring-1 ring-slate-200/90 transition focus:bg-white focus:outline-none focus:ring-2 focus:ring-accent-500"
         />
       </div>
       {state?.error && (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="rounded-xl bg-red-50 px-3.5 py-2 text-sm font-medium text-red-700 dark:bg-red-950/50 dark:text-red-300">
           {state.error}
         </p>
       )}
       {offlineNote && (
-        <p role="status" className="text-sm text-amber-700">
+        <p role="status" className="rounded-xl bg-amber-50 px-3.5 py-2 text-sm font-medium text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
           {offlineNote}
         </p>
       )}
       <button
         type="submit"
         disabled={pending}
-        className="w-full rounded-2xl bg-accent-600 py-4 text-base font-semibold text-white shadow-sm transition active:scale-[0.99] active:bg-accent-700 disabled:opacity-60"
+        className="w-full rounded-2xl bg-accent-600 py-3.5 text-base font-semibold text-white shadow-md shadow-accent-600/20 transition hover:bg-accent-700 active:scale-[0.99] active:bg-accent-700 disabled:opacity-60"
       >
         {pending ? "Adding..." : "Add transaction"}
       </button>

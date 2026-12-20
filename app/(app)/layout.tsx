@@ -1,4 +1,4 @@
-import AppHeader from "@/components/AppHeader";
+import AppShell from "@/components/AppShell";
 import ClientDateSync from "@/components/ClientDateSync";
 import BottomNav from "@/components/BottomNav";
 import OfflineQueueSync from "@/components/OfflineQueueSync";
@@ -17,9 +17,21 @@ export default async function AppLayout({ children }: Readonly<{ children: React
     <>
       <ClientDateSync />
       <ThemeSync theme={user?.theme ?? "system"} />
-      <AppHeader unsettledCount={owed.unsettledCount} />
       <OfflineQueueSync />
-      <div className="mx-auto max-w-md pb-[calc(4.5rem+env(safe-area-inset-bottom))]">{children}</div>
+      <AppShell
+        unsettledCount={owed.unsettledCount}
+        user={
+          user
+            ? {
+                displayName: user.displayName,
+                username: user.username,
+                avatarEmoji: user.avatarEmoji,
+              }
+            : null
+        }
+      >
+        {children}
+      </AppShell>
       <BottomNav />
     </>
   );

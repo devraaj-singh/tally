@@ -26,20 +26,29 @@ const TABS = [
 function TabBody({ icon, label, active }: { icon: string; label: string; active: boolean }) {
   const { pending } = useLinkStatus();
   const switching = pending && !active;
+  const isHighlighted = switching || active;
   // While another tab is switching in, the still-current tab dims (group-has on the <nav>).
   const color = switching
-    ? "text-accent-600"
+    ? "text-accent-600 dark:text-emerald-400"
     : active
-      ? "text-accent-600 group-has-[[data-switching]]/nav:text-slate-400"
-      : "text-slate-400 active:text-accent-600";
+      ? "text-accent-600 dark:text-emerald-400 group-has-[[data-switching]]/nav:text-slate-400"
+      : "text-slate-400 hover:text-slate-600 active:text-accent-600 dark:text-slate-500 dark:hover:text-slate-300";
   return (
     <span
       data-switching={switching ? "" : undefined}
-      className={`flex flex-col items-center gap-0.5 py-2 text-[11px] font-medium ${color}`}
+      className={`flex min-h-[48px] flex-col items-center justify-center gap-0.5 py-1.5 text-[11px] font-medium transition-colors ${color}`}
     >
-      <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        {ICONS[icon]}
-      </svg>
+      <span
+        className={`flex h-7 w-11 items-center justify-center rounded-full transition-colors ${
+          isHighlighted
+            ? "bg-accent-50 dark:bg-emerald-950/70 group-has-[[data-switching]]/nav:bg-transparent"
+            : ""
+        }`}
+      >
+        <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={isHighlighted ? 2.1 : 1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          {ICONS[icon]}
+        </svg>
+      </span>
       {label}
     </span>
   );
@@ -50,9 +59,9 @@ export default function BottomNav() {
   return (
     <nav
       aria-label="Primary"
-      className="group/nav fixed inset-x-0 bottom-0 z-40 border-t border-slate-100 bg-white/95 backdrop-blur"
+      className="group/nav fixed inset-x-0 bottom-0 z-40 border-t border-slate-200/80 bg-white/90 backdrop-blur-xl dark:border-slate-800/80 dark:bg-slate-950/90 md:hidden"
     >
-      <ul className="mx-auto flex max-w-md pb-[env(safe-area-inset-bottom)]">
+      <ul className="mx-auto flex max-w-md px-1 pb-[env(safe-area-inset-bottom)]">
         {TABS.map((t) => {
           const active = t.href === "/" ? pathname === "/" : pathname.startsWith(t.href);
           return (

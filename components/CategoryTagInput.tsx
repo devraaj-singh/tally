@@ -17,7 +17,7 @@ export default function CategoryTagInput({
 
   return (
     <div>
-      <span className="text-xs font-medium uppercase tracking-wide text-slate-500">Category</span>
+      <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Category</span>
       {categories.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-2">
           {categories.map((c) => {
@@ -28,10 +28,10 @@ export default function CategoryTagInput({
                 type="button"
                 aria-pressed={selected}
                 onClick={() => onChange(selected ? "" : c)}
-                className={`rounded-full px-4 py-2 text-sm font-medium transition-colors ${
+                className={`min-h-[38px] rounded-full px-3.5 py-1.5 text-sm font-medium transition active:scale-[0.97] ${
                   selected
-                    ? "bg-accent-600 text-white"
-                    : "bg-slate-100 text-slate-700 active:bg-slate-200"
+                    ? "bg-accent-600 text-white shadow-sm shadow-accent-600/25"
+                    : "bg-slate-100 text-slate-700 ring-1 ring-slate-200/70 hover:bg-slate-200/70 active:bg-slate-200"
                 }`}
               >
                 {c}
@@ -48,10 +48,10 @@ export default function CategoryTagInput({
         onBlur={() => setFocused(false)}
         autoComplete="off"
         placeholder={categories.length ? "...or type a new tag" : "Type a tag, e.g. Food"}
-        className="mt-2 w-full rounded-2xl bg-slate-50 px-4 py-3 text-base ring-1 ring-slate-200 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-accent-500"
+        className="mt-2.5 w-full rounded-2xl bg-slate-50 px-4 py-3 text-base ring-1 ring-slate-200/90 placeholder:text-slate-400 transition focus:bg-white focus:outline-none focus:ring-2 focus:ring-accent-500"
       />
       {isNew && !focused && (
-        <p className="mt-1 text-xs text-slate-500">New tag &ldquo;{value.trim()}&rdquo; will be created.</p>
+        <p className="mt-1.5 text-xs text-slate-500">New tag &ldquo;{value.trim()}&rdquo; will be created.</p>
       )}
     </div>
   );

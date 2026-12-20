@@ -1,7 +1,8 @@
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull, lt, sql } from "drizzle-orm";
 import { getDb } from "../db/index.ts";
 import { savingsContributions, savingsGoals } from "../db/schema.ts";
 import type { SavingsContribution, SavingsGoal } from "../db/schema.ts";
+import { monthRange } from "./month.ts";
 
 export type GoalInput = {
   name: string;
@@ -144,4 +145,22 @@ export async function listContributions(
     .from(savingsContributions)
     .where(eq(savingsContributions.goalId, goalId))
     .orderBy(desc(savingsContributions.date), desc(savingsContributions.createdAt));
+}
+
+/** Total cents contributed across all of a user's savings goals in `month` ("YYYY-MM"). */
+export async function monthlySavingsCents(userId: string, month: string): Promise<number> {
+  const db = await getDb();
+  const { start, end } = monthRange(month);
+  const [row] = await db
+    .select({ total: sql<string>`coalesce(sum(${savingsContributions.amountCents}), 0)` })
+    .from(savingsContributions)
+    .innerJoin(savingsGoals, eq(savingsContributions.goalId, savingsGoals.id))
+    .where(
+      and(
+        eq(savingsGoals.userId, userId),
+        gte(savingsContributions.date, start),
+        lt(savingsContributions.date, end),
+      ),
+    );
+  return Number(row.total);
 }
