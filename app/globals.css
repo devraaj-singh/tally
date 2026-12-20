@@ -3,8 +3,8 @@
 
 /* Tailwind v4: theme is configured in CSS (no tailwind.config.ts needed). */
 @theme inline {
-  --font-sans: var(--font-inter), Arial, system-ui, sans-serif;
-  --font-display: var(--font-sora), Arial, system-ui, sans-serif;
+  --font-sans: var(--font-dm-sans), system-ui, sans-serif;
+  --font-display: var(--font-plus-jakarta), system-ui, sans-serif;
 
   --color-accent-50: #ecfdf5;
   --color-accent-100: #d1fae5;
@@ -36,7 +36,7 @@ html.dark {
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: var(--font-inter), Arial, system-ui, sans-serif;
+  font-family: var(--font-dm-sans), system-ui, sans-serif;
   -webkit-tap-highlight-color: transparent;
 }
 

@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { inter, sora } from "@/lib/fonts";
+import { dmSans, plusJakarta } from "@/lib/fonts";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -18,7 +18,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body
-        className={`${inter.variable} ${sora.variable} bg-white font-sans text-slate-900 antialiased`}
+        className={`${dmSans.variable} ${plusJakarta.variable} bg-white font-sans text-slate-900 antialiased`}
       >
         {children}
       </body>

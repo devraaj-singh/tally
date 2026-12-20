@@ -1,15 +1,15 @@
-import { Inter, Sora } from "next/font/google";
+import { DM_Sans, Plus_Jakarta_Sans } from "next/font/google";
 
-export const inter = Inter({
+export const dmSans = DM_Sans({
   subsets: ["latin"],
-  variable: "--font-inter",
+  variable: "--font-dm-sans",
   display: "swap",
-  fallback: ["Arial", "system-ui", "sans-serif"],
+  fallback: ["system-ui", "sans-serif"],
 });
 
-export const sora = Sora({
+export const plusJakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
-  variable: "--font-sora",
+  variable: "--font-plus-jakarta",
   display: "swap",
-  fallback: ["Arial", "system-ui", "sans-serif"],
+  fallback: ["system-ui", "sans-serif"],
 });

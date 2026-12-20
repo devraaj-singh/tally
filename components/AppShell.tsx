@@ -4,7 +4,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  BarChart3,
   CalendarClock,
   Clock,
   Home,
@@ -12,6 +11,7 @@ import {
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
+  PieChart,
   PiggyBank,
   ReceiptText,
   Settings,
@@ -91,7 +91,7 @@ export default function AppShell({
   const primaryItems: NavItem[] = [
     { href: "/", label: "Home", icon: Home },
     { href: "/history", label: "History", icon: Clock },
-    { href: "/insights", label: "Insights", icon: BarChart3 },
+    { href: "/insights", label: "Insights", icon: PieChart },
     { href: "/recap", label: "Monthly Wrapped", icon: Sparkles, badge: "New", highlight: true },
     { href: "/categories", label: "Categories", icon: LayoutGrid },
     { href: "/savings", label: "Savings", icon: PiggyBank },

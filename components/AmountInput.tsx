@@ -4,12 +4,14 @@ export default function AmountInput({
   disabled,
   label = "Amount",
   symbol = "$",
+  autoFocus = false,
 }: {
   value: string;
   onChange: (v: string) => void;
   disabled?: boolean;
   label?: string;
   symbol?: string;
+  autoFocus?: boolean;
 }) {
   return (
     <label className="block">
@@ -22,6 +24,7 @@ export default function AmountInput({
           onChange={(e) => onChange(e.target.value)}
           inputMode="decimal"
           autoComplete="off"
+          autoFocus={autoFocus}
           placeholder="0.00"
           required
           disabled={disabled}

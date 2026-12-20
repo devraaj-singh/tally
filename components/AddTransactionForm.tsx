@@ -10,19 +10,21 @@ export default function AddTransactionForm({
   categories,
   symbol = "$",
   initialAmount = "",
+  initialCategory = "",
   embedded = false,
   onSuccess,
 }: {
   categories: string[];
   symbol?: string;
   initialAmount?: string;
+  initialCategory?: string;
   embedded?: boolean;
   onSuccess?: () => void;
 }) {
   // All fields are controlled so React 19's post-action form reset can't wipe
   // the user's input when validation fails.
   const [amount, setAmount] = useState(initialAmount);
-  const [category, setCategory] = useState("");
+  const [category, setCategory] = useState(initialCategory);
   const [note, setNote] = useState("");
   const [offlineNote, setOfflineNote] = useState("");
   // "" on first render (no hydration mismatch); set to the client's local day after mount.
@@ -82,7 +84,13 @@ export default function AddTransactionForm({
           : "space-y-4 rounded-3xl bg-white p-5 shadow-[var(--card-shadow)] ring-1 ring-slate-200/80"
       }
     >
-      <AmountInput value={amount} onChange={setAmount} disabled={pending} symbol={symbol} />
+      <AmountInput
+        value={amount}
+        onChange={setAmount}
+        disabled={pending}
+        symbol={symbol}
+        autoFocus={embedded}
+      />
       <CategoryTagInput categories={categories} value={category} onChange={setCategory} />
       <div className="grid grid-cols-[1fr_auto] gap-2.5">
         <input

@@ -1,7 +1,7 @@
 import MonthlyPlantCard from "@/components/MonthlyPlantCard";
 import QuickAddSheet from "@/components/QuickAddSheet";
 import Link from "next/link";
-import { CalendarClock, ReceiptText, ChevronRight, Sparkles, TrendingDown, TrendingUp, Users } from "lucide-react";
+import { ChevronRight, Sparkles, TrendingDown, TrendingUp } from "lucide-react";
 import TransactionList from "@/components/TransactionList";
 import { getActiveMonth, getActiveToday } from "@/lib/active-date";
 import { requireUserId } from "@/lib/current-user";
@@ -75,56 +75,72 @@ export default async function Home() {
     today,
     dates: txs.map((t) => t.date),
   });
+  const firstName = (user?.displayName || user?.username || "").split(" ")[0];
 
   return (
-    <main className="mx-auto min-h-dvh max-w-md bg-gradient-to-b from-accent-50/70 via-slate-50/40 to-white px-5 pb-20 pt-5">
-      {/* Fintech Hero Spend Card */}
-      <header className="mb-4 rounded-3xl bg-gradient-to-br from-slate-900 via-emerald-950 to-slate-900 p-5 text-white shadow-xl">
+    <main className="mx-auto min-h-dvh max-w-md space-y-6 bg-gradient-to-b from-accent-50/70 via-slate-50/40 to-white px-5 pb-24 pt-6">
+      {/* Friendly Greeting */}
+      <div className="px-0.5">
+        <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900">
+          {firstName ? `Hi, ${firstName}` : "Welcome back"}
+        </h1>
+        <p className="mt-0.5 text-sm text-slate-500">
+          {txs.length === 0
+            ? `Nothing logged yet for ${recap.shortMonth}.`
+            : `Here's your ${monthLabel} spending at a glance.`}
+        </p>
+      </div>
+
+      {/* Hero Spend Card with subtle Wrapped pill inside */}
+      <header className="rounded-3xl bg-gradient-to-br from-slate-900 via-emerald-950 to-slate-900 p-6 text-white shadow-xl">
         <div className="flex items-center justify-between gap-2">
           <p className="text-xs font-semibold uppercase tracking-wider text-emerald-300/90">
-            {monthLabel}
+            Spent in {recap.shortMonth}
           </p>
-          {recap.deltaPct !== null ? (
-            <span
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                recap.deltaPct <= 0
-                  ? "bg-emerald-400/20 text-emerald-200"
-                  : "bg-amber-400/20 text-amber-200"
-              }`}
-            >
-              {recap.deltaPct <= 0 ? (
-                <TrendingDown className="h-3 w-3" aria-hidden="true" />
-              ) : (
-                <TrendingUp className="h-3 w-3" aria-hidden="true" />
-              )}
-              {recap.deltaPct > 0 ? `+${recap.deltaPct}%` : `${recap.deltaPct}%`} vs last mo
-            </span>
-          ) : (
-            <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold text-white/80">
-              {txs.length} {txs.length === 1 ? "entry" : "entries"}
-            </span>
-          )}
+          <Link
+            href="/recap"
+            className="inline-flex items-center gap-1 rounded-full bg-white/12 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 transition hover:bg-white/20 active:scale-95"
+          >
+            <Sparkles className="h-3 w-3" aria-hidden="true" />
+            {recap.shortMonth} Wrapped
+          </Link>
         </div>
 
-        <p className="mt-2 font-display text-5xl font-semibold tabular-nums tracking-tight text-white">
+        <p className="mt-2.5 font-display text-5xl font-semibold tabular-nums tracking-tight text-white">
           <span className="text-emerald-400">{sym}</span>
           {formatCents(total)}
         </p>
 
+        {recap.deltaPct !== null && (
+          <p className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-white/80">
+            {recap.deltaPct <= 0 ? (
+              <TrendingDown className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
+            ) : (
+              <TrendingUp className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+            )}
+            {recap.deltaPct === 0
+              ? "Right on pace with last month"
+              : recap.deltaPct < 0
+                ? `${Math.abs(recap.deltaPct)}% less than last month`
+                : `${recap.deltaPct}% more than last month`}
+          </p>
+        )}
+
         {/* Budget or month pace progress bar */}
-        <div className="mt-4">
+        <div className="mt-5">
           <div className="flex items-center justify-between text-[11px] font-medium text-white/75">
             <span>
               {budgetPct !== null
-                ? `${budgetPct}% of ${sym}${formatCents(totalBudgetCents)} budget`
+                ? `${budgetPct}% of your ${sym}${formatCents(totalBudgetCents)} budget`
                 : `Day ${recap.elapsedDays} of ${recap.daysInMonth}`}
             </span>
             <span className="tabular-nums">
-              Avg {sym}
-              {formatCents(recap.avgPerDayCents)}/day
+              {total > 0
+                ? `About ${sym}${formatCents(recap.avgPerDayCents)}/day so far`
+                : "Ready for your first log"}
             </span>
           </div>
-          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/15">
+          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/15">
             <div
               className={`h-full rounded-full transition-[width] ${
                 budgetPct !== null && total > totalBudgetCents
@@ -137,68 +153,28 @@ export default async function Home() {
         </div>
       </header>
 
-      {/* Quick-Add bar + preset pills (opens bottom sheet) */}
-      <QuickAddSheet categories={categories.map((c) => c.name)} symbol={sym} />
+      {/* Full-width Log an Expense + 1-tap category shortcuts */}
+      <QuickAddSheet
+        categories={categories.map((c) => ({
+          name: c.name,
+          emoji: c.emoji,
+          color: c.color,
+        }))}
+        symbol={sym}
+      />
 
-      {/* Forest-style animated monthly streak plant */}
+      {/* Forest/PvZ-style animated smiling monthly plant */}
       <MonthlyPlantCard plant={plant} />
 
-      {/* Compact shortcut pill strip */}
-      <div className="mt-3.5 grid grid-cols-3 gap-2">
-        <Link
-          href="/receipt"
-          className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-white px-2.5 py-2.5 text-slate-800 shadow-xs ring-1 ring-slate-200/80 transition hover:ring-accent-500 active:scale-[0.98]"
-        >
-          <ReceiptText className="h-4 w-4 shrink-0 text-accent-600" aria-hidden="true" />
-          <span className="truncate text-xs font-semibold">Split</span>
-        </Link>
-        <Link
-          href="/groups"
-          className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-white px-2.5 py-2.5 text-slate-800 shadow-xs ring-1 ring-slate-200/80 transition hover:ring-accent-500 active:scale-[0.98]"
-        >
-          <Users className="h-4 w-4 shrink-0 text-accent-600" aria-hidden="true" />
-          <span className="truncate text-xs font-semibold">Groups</span>
-        </Link>
-        <Link
-          href="/recurring"
-          className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-white px-2.5 py-2.5 text-slate-800 shadow-xs ring-1 ring-slate-200/80 transition hover:ring-accent-500 active:scale-[0.98]"
-        >
-          <CalendarClock className="h-4 w-4 shrink-0 text-accent-600" aria-hidden="true" />
-          <span className="truncate text-xs font-semibold">Bills</span>
-        </Link>
-      </div>
-
-      {/* Spotify Wrapped-style Monthly Recap teaser */}
-      <Link
-        href="/recap"
-        className="mt-3.5 flex items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-emerald-950 via-teal-900 to-slate-950 px-4 py-3 text-white shadow-sm transition hover:brightness-110 active:scale-[0.99]"
-      >
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/15 text-base backdrop-blur-xs">
-            {recap.topCategory?.emoji || "✨"}
-          </span>
-          <div className="min-w-0">
-            <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-300">
-              <Sparkles className="h-3 w-3" aria-hidden="true" />
-              {recap.shortMonth} Wrapped
-            </p>
-            <p className="truncate text-xs text-white/85">
-              {recap.persona}
-              {recap.topCategory ? ` · #1 ${recap.topCategory.name}` : ""}
-            </p>
-          </div>
-        </div>
-        <ChevronRight className="h-4 w-4 shrink-0 text-white/70" aria-hidden="true" />
-      </Link>
-
+      {/* Only show shared balance card when there is an active balance */}
       {(owed.youOweCents > 0 || owed.owedToYouCents > 0) && (
         <Link
           href="/groups"
-          className="mt-3.5 flex items-center justify-between gap-3 rounded-2xl bg-white px-4 py-3 shadow-[var(--card-shadow)] ring-1 ring-slate-200/80 transition hover:ring-accent-500 active:scale-[0.99]"
+          className="flex items-center justify-between gap-3 rounded-2xl bg-white px-4 py-3.5 shadow-[var(--card-shadow)] ring-1 ring-slate-200/80 transition hover:ring-accent-500 active:scale-[0.99]"
         >
           <div className="flex items-center gap-4 text-xs">
             <div>
-              <p className="font-medium text-slate-500">You owe</p>
+              <p className="font-medium text-slate-500">You owe friends</p>
               <p className="font-display text-base font-semibold tabular-nums text-amber-600">
                 {sym}
                 {formatCents(owed.youOweCents)}
@@ -206,7 +182,7 @@ export default async function Home() {
             </div>
             <div className="h-7 w-px bg-slate-200" aria-hidden="true" />
             <div>
-              <p className="font-medium text-slate-500">Owed to you</p>
+              <p className="font-medium text-slate-500">Friends owe you</p>
               <p className="font-display text-base font-semibold tabular-nums text-accent-600">
                 {sym}
                 {formatCents(owed.owedToYouCents)}
@@ -218,7 +194,7 @@ export default async function Home() {
       )}
 
       {/* Recent 5 transactions grouped by day */}
-      <section className="mt-6" aria-labelledby="recent-heading">
+      <section className="pt-1" aria-labelledby="recent-heading">
         <div className="mb-3 flex items-center justify-between">
           <h2 id="recent-heading" className="font-display text-base font-semibold text-slate-900">
             Recent activity

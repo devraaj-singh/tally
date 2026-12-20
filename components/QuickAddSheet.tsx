@@ -5,17 +5,28 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Plus, X } from "lucide-react";
 import AddTransactionForm from "./AddTransactionForm";
 
-const PRESETS = ["5", "10", "20", "50"];
+export type QuickCategory = {
+  name: string;
+  emoji: string | null;
+  color: string | null;
+};
+
+const STARTER_SHORTCUTS: QuickCategory[] = [
+  { name: "Food", emoji: "🍜", color: "#10b981" },
+  { name: "Coffee", emoji: "☕", color: "#f59e0b" },
+  { name: "Transit", emoji: "🚇", color: "#3b82f6" },
+  { name: "Groceries", emoji: "🛒", color: "#22c55e" },
+];
 
 export default function QuickAddSheet({
   categories,
   symbol = "$",
 }: {
-  categories: string[];
+  categories: QuickCategory[];
   symbol?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const [presetAmount, setPresetAmount] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState("");
   const reducedMotion = useReducedMotion();
 
   useEffect(() => {
@@ -32,41 +43,49 @@ export default function QuickAddSheet({
     };
   }, [open]);
 
-  function openWithAmount(amount: string) {
-    setPresetAmount(amount);
+  function openSheet(categoryName = "") {
+    setSelectedCategory(categoryName);
     setOpen(true);
   }
 
+  const userShortcuts = categories
+    .filter((c) => c.name.toLowerCase() !== "uncategorized")
+    .slice(0, 4);
+  const shortcuts = userShortcuts.length > 0 ? userShortcuts : STARTER_SHORTCUTS;
+  const categoryNames = categories.map((c) => c.name);
+
   return (
     <>
-      <section className="rounded-3xl bg-white p-3.5 shadow-[var(--card-shadow)] ring-1 ring-slate-200/80">
+      <section className="rounded-3xl bg-white p-5 shadow-[var(--card-shadow)] ring-1 ring-slate-200/80">
         <button
           type="button"
-          onClick={() => openWithAmount("")}
-          className="flex min-h-[48px] w-full items-center justify-between gap-3 rounded-2xl bg-accent-600 px-4 py-3 text-left text-white shadow-md shadow-accent-600/20 transition hover:bg-accent-700 active:scale-[0.99]"
+          onClick={() => openSheet("")}
+          className="flex min-h-[54px] w-full items-center justify-center gap-2.5 rounded-2xl bg-accent-600 px-5 py-3.5 text-base font-semibold text-white shadow-md shadow-accent-600/25 transition hover:bg-accent-700 active:scale-[0.99]"
         >
-          <span className="flex items-center gap-2.5">
-            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white/20">
-              <Plus className="h-4 w-4" aria-hidden="true" />
-            </span>
-            <span className="text-sm font-semibold">Log an expense</span>
+          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white/20">
+            <Plus className="h-4.5 w-4.5" aria-hidden="true" />
           </span>
-          <span className="text-xs font-medium text-emerald-100">Tap to add</span>
+          <span>Log an expense</span>
         </button>
 
-        <div className="mt-2.5 flex items-center gap-1.5" role="group" aria-label="Quick amount presets">
-          <span className="mr-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            Quick
-          </span>
-          {PRESETS.map((amt) => (
+        <p className="mt-2.5 text-center text-xs text-slate-500">
+          Tap above or pick a category below — type the amount and hit save.
+        </p>
+
+        <div
+          className="mt-4 flex flex-wrap justify-center gap-2"
+          role="group"
+          aria-label="One-tap category shortcuts"
+        >
+          {shortcuts.map((cat) => (
             <button
-              key={amt}
+              key={cat.name}
               type="button"
-              onClick={() => openWithAmount(amt)}
-              className="flex-1 min-h-[36px] rounded-xl bg-slate-50 px-2 py-1.5 font-display text-xs font-semibold tabular-nums text-slate-700 ring-1 ring-slate-200/80 transition hover:border-accent-500 hover:bg-accent-50/70 hover:text-accent-700 active:scale-95"
+              onClick={() => openSheet(cat.name)}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700 ring-1 ring-slate-200/85 transition hover:bg-accent-50/70 hover:text-accent-700 hover:ring-accent-300 active:scale-95"
             >
-              {symbol}
-              {amt}
+              <span aria-hidden="true">{cat.emoji || "🏷️"}</span>
+              <span>{cat.name}</span>
             </button>
           ))}
         </div>
@@ -96,24 +115,31 @@ export default function QuickAddSheet({
               transition={{ type: "spring", damping: 32, stiffness: 340 }}
               className="relative max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl"
             >
-              <div className="mb-4 flex items-center justify-between">
-                <h2 className="font-display text-lg font-semibold text-slate-900">
-                  Log an expense
-                </h2>
+              <div className="mb-4 flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-lg font-semibold text-slate-900">
+                    {selectedCategory ? `Log ${selectedCategory}` : "Log an expense"}
+                  </h2>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    {selectedCategory
+                      ? "Just enter how much you spent and tap Add transaction."
+                      : "Enter how much you spent, pick a category, and save."}
+                  </p>
+                </div>
                 <button
                   type="button"
                   onClick={() => setOpen(false)}
                   aria-label="Close"
-                  className="flex h-10 w-10 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
                 >
                   <X className="h-5 w-5" aria-hidden="true" />
                 </button>
               </div>
               <AddTransactionForm
-                key={presetAmount || "blank"}
-                categories={categories}
+                key={selectedCategory || "blank"}
+                categories={categoryNames}
                 symbol={symbol}
-                initialAmount={presetAmount}
+                initialCategory={selectedCategory}
                 embedded
                 onSuccess={() => setOpen(false)}
               />

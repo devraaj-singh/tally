@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 const ICONS: Record<string, React.ReactNode> = {
   home: <path d="M3 11l9-8 9 8M5 10v10h14V10" />,
   history: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
-  insights: <path d="M4 20V10M10 20V4M16 20v-8M22 20H2" />,
+  insights: <><path d="M21.21 15.89A10 10 0 1 1 8 2.83" /><path d="M22 12A10 10 0 0 0 12 2v10z" /></>,
   categories: <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>,
   savings: <><path d="M12 2v20M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></>,
 };

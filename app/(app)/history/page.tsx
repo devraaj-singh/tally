@@ -1,5 +1,4 @@
 import Link from "next/link";
-import ExportButtons from "@/components/ExportButtons";
 import TransactionList from "@/components/TransactionList";
 import { getActiveMonth, getActiveToday } from "@/lib/active-date";
 import { requireUserId } from "@/lib/current-user";
@@ -85,26 +84,19 @@ export default async function HistoryPage({
         ))}
       </div>
 
-      <section className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white px-4 py-3.5 shadow-[var(--card-shadow)] ring-1 ring-slate-200/80">
+      <section className="mb-5 flex items-center justify-between gap-3 rounded-2xl bg-white px-4 py-3.5 shadow-[var(--card-shadow)] ring-1 ring-slate-200/80">
         <div className="min-w-0">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-            {activeCategoryName ? `${activeCategoryName} · ` : ""}
-            {txs.length} {txs.length === 1 ? "entry" : "entries"}
+            {activeCategoryName ? activeCategoryName : "All categories"}
           </p>
-          <p className="mt-0.5 font-display text-2xl font-semibold tabular-nums tracking-tight text-slate-900">
-            <span className="text-accent-600">{sym}</span>
-            {formatCents(total)}
+          <p className="mt-0.5 text-sm font-medium text-slate-600">
+            {txs.length} {txs.length === 1 ? "transaction" : "transactions"}
           </p>
         </div>
-        <ExportButtons
-          month={month}
-          items={txs.map((t) => ({
-            date: t.date,
-            category: (t.categoryId && names.get(t.categoryId)) || "Uncategorized",
-            amount: formatCents(t.amountCents),
-            note: t.note,
-          }))}
-        />
+        <p className="shrink-0 font-display text-2xl font-semibold tabular-nums tracking-tight text-slate-900">
+          <span className="text-accent-600">{sym}</span>
+          {formatCents(total)}
+        </p>
       </section>
 
       <TransactionList
