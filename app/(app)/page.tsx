@@ -1,3 +1,4 @@
+import MonthlyPlantCard from "@/components/MonthlyPlantCard";
 import QuickAddSheet from "@/components/QuickAddSheet";
 import Link from "next/link";
 import { CalendarClock, ReceiptText, ChevronRight, Sparkles, TrendingDown, TrendingUp, Users } from "lucide-react";
@@ -10,6 +11,7 @@ import { monthlySavingsCents } from "@/lib/data/savings";
 import { getUserOwedSummary } from "@/lib/data/sharedReceipts";
 import { breakdownByCategory, listTransactions, monthlyTotalCents } from "@/lib/data/transactions";
 import { getUserById } from "@/lib/data/users";
+import { computeMonthlyPlant } from "@/lib/plant";
 import { computeMonthlyRecap } from "@/lib/recap";
 
 export const dynamic = "force-dynamic";
@@ -68,6 +70,11 @@ export default async function Home() {
     totalBudgetCents > 0 ? Math.min(100, Math.round((total / totalBudgetCents) * 100)) : null;
   const pacePct = Math.min(100, Math.round((recap.elapsedDays / recap.daysInMonth) * 100));
   const recentTxs = txs.slice(0, 5);
+  const plant = computeMonthlyPlant({
+    month,
+    today,
+    dates: txs.map((t) => t.date),
+  });
 
   return (
     <main className="mx-auto min-h-dvh max-w-md bg-gradient-to-b from-accent-50/70 via-slate-50/40 to-white px-5 pb-20 pt-5">
@@ -132,6 +139,9 @@ export default async function Home() {
 
       {/* Quick-Add bar + preset pills (opens bottom sheet) */}
       <QuickAddSheet categories={categories.map((c) => c.name)} symbol={sym} />
+
+      {/* Forest-style animated monthly streak plant */}
+      <MonthlyPlantCard plant={plant} />
 
       {/* Compact shortcut pill strip */}
       <div className="mt-3.5 grid grid-cols-3 gap-2">
