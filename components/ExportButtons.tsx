@@ -50,20 +50,20 @@ export default function ExportButtons({
   }
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex shrink-0 items-center gap-1.5">
       <button
         type="button"
         onClick={exportCsv}
-        className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"
+        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 ring-1 ring-slate-200/90 transition hover:bg-slate-100 active:scale-95"
       >
-        <Download size={13} /> CSV
+        <Download size={13} aria-hidden="true" /> CSV
       </button>
       <button
         type="button"
         onClick={exportJson}
-        className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"
+        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 ring-1 ring-slate-200/90 transition hover:bg-slate-100 active:scale-95"
       >
-        <Download size={13} /> JSON
+        <Download size={13} aria-hidden="true" /> JSON
       </button>
     </div>
   );

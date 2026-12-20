@@ -68,15 +68,17 @@ export default async function RecapPage({
 
   return (
     <main className="mx-auto min-h-dvh max-w-md bg-gradient-to-b from-accent-50/70 via-slate-50/40 to-white px-5 pb-24 pt-5">
-      <nav className="mb-5 flex items-center justify-between" aria-label="Month">
+      <nav className="mb-5 grid grid-cols-[44px_1fr_44px] items-center gap-2" aria-label="Month">
         <Link href={`/recap?month=${shiftMonth(month, -1)}`} aria-label="Previous month" className={arrow}>
           &lsaquo;
         </Link>
-        <div className="text-center">
+        <div className="min-w-0 text-center">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-accent-600">
-            Monthly Recap
+            Monthly Wrapped
           </p>
-          <h1 className="font-display text-xl font-semibold text-slate-900">{recap.monthLabel}</h1>
+          <h1 className="truncate font-display text-xl font-semibold text-slate-900">
+            {recap.monthLabel}
+          </h1>
         </div>
         <Link href={`/recap?month=${shiftMonth(month, 1)}`} aria-label="Next month" className={arrow}>
           &rsaquo;

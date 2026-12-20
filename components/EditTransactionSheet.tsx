@@ -10,15 +10,17 @@ import type { TransactionRowData } from "./TransactionRow";
 export default function EditTransactionSheet({
   tx,
   categories,
+  symbol = "$",
   onClose,
 }: {
   tx: TransactionRowData | null;
   categories: string[];
+  symbol?: string;
   onClose: () => void;
 }) {
   return (
     <AnimatePresence>
-      {tx && <Sheet key={tx.id} tx={tx} categories={categories} onClose={onClose} />}
+      {tx && <Sheet key={tx.id} tx={tx} categories={categories} symbol={symbol} onClose={onClose} />}
     </AnimatePresence>
   );
 }
@@ -26,10 +28,12 @@ export default function EditTransactionSheet({
 function Sheet({
   tx,
   categories,
+  symbol,
   onClose,
 }: {
   tx: TransactionRowData;
   categories: string[];
+  symbol: string;
   onClose: () => void;
 }) {
   const [state, formAction, pending] = useActionState<EditState, FormData>(editTransaction, null);
@@ -75,7 +79,7 @@ function Sheet({
             </svg>
           </button>
         </div>
-        <AmountInput value={amount} onChange={setAmount} disabled={pending} />
+        <AmountInput value={amount} onChange={setAmount} disabled={pending} symbol={symbol} />
         <CategoryTagInput categories={categories} value={category} onChange={setCategory} />
         <div className="grid grid-cols-[1fr_auto] gap-3">
           <input

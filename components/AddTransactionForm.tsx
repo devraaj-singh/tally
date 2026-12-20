@@ -9,13 +9,19 @@ import { enqueueOfflineTransaction } from "./OfflineQueueSync";
 export default function AddTransactionForm({
   categories,
   symbol = "$",
+  initialAmount = "",
+  embedded = false,
+  onSuccess,
 }: {
   categories: string[];
   symbol?: string;
+  initialAmount?: string;
+  embedded?: boolean;
+  onSuccess?: () => void;
 }) {
   // All fields are controlled so React 19's post-action form reset can't wipe
   // the user's input when validation fails.
-  const [amount, setAmount] = useState("");
+  const [amount, setAmount] = useState(initialAmount);
   const [category, setCategory] = useState("");
   const [note, setNote] = useState("");
   const [offlineNote, setOfflineNote] = useState("");
@@ -30,6 +36,7 @@ export default function AddTransactionForm({
         setCategory("");
         setNote("");
         setOfflineNote("");
+        onSuccess?.();
       }
       return result;
     },
@@ -69,7 +76,11 @@ export default function AddTransactionForm({
     <form
       action={formAction}
       onSubmit={handleSubmit}
-      className="space-y-4 rounded-3xl bg-white p-5 shadow-[var(--card-shadow)] ring-1 ring-slate-200/80"
+      className={
+        embedded
+          ? "space-y-4"
+          : "space-y-4 rounded-3xl bg-white p-5 shadow-[var(--card-shadow)] ring-1 ring-slate-200/80"
+      }
     >
       <AmountInput value={amount} onChange={setAmount} disabled={pending} symbol={symbol} />
       <CategoryTagInput categories={categories} value={category} onChange={setCategory} />

@@ -92,7 +92,7 @@ export default function AppShell({
     { href: "/", label: "Home", icon: Home },
     { href: "/history", label: "History", icon: Clock },
     { href: "/insights", label: "Insights", icon: BarChart3 },
-    { href: "/recap", label: "Monthly Recap", icon: Sparkles, badge: "XP", highlight: true },
+    { href: "/recap", label: "Monthly Wrapped", icon: Sparkles, badge: "New", highlight: true },
     { href: "/categories", label: "Categories", icon: LayoutGrid },
     { href: "/savings", label: "Savings", icon: PiggyBank },
   ];

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { computeMonthlyRecap } from "./recap.ts";
 
-test("computeMonthlyRecap returns New grade and 0 XP when month is empty", () => {
+test("computeMonthlyRecap returns Blank Canvas when month is empty", () => {
   const recap = computeMonthlyRecap({
     month: "2026-12",
     today: "2026-12-20",
@@ -12,23 +12,23 @@ test("computeMonthlyRecap returns New grade and 0 XP when month is empty", () =>
     savingsAddedCents: 0,
   });
 
-  assert.equal(recap.grade, "New");
-  assert.equal(recap.xp, 0);
-  assert.equal(recap.level, 1);
+  assert.equal(recap.persona, "Blank Canvas");
+  assert.equal(recap.shortMonth, "December");
   assert.equal(recap.txCount, 0);
   assert.equal(recap.elapsedDays, 20);
   assert.equal(recap.noSpendDays, 20);
-  assert.equal(recap.badges.filter((b) => b.unlocked).length, 0);
+  assert.equal(recap.topCategory, null);
+  assert.equal(recap.busiestWeekday, null);
 });
 
-test("computeMonthlyRecap computes streaks, no-spend days, top category, delta, and badges", () => {
+test("computeMonthlyRecap computes top categories, busiest weekday, no-spend days, and delta", () => {
   const recap = computeMonthlyRecap({
     month: "2026-12",
     today: "2026-12-15",
     transactions: [
-      { amountCents: 1500, categoryName: "Food", categoryEmoji: "🍜", date: "2026-12-01", note: "Ramen" },
-      { amountCents: 2500, categoryName: "Food", categoryEmoji: "🍜", date: "2026-12-02", note: "Dinner" },
-      { amountCents: 5000, categoryName: "Transit", categoryEmoji: "🚇", date: "2026-12-03", note: "Pass" },
+      { amountCents: 1500, categoryName: "Food", categoryEmoji: "🍜", date: "2026-12-05", note: "Ramen" },
+      { amountCents: 2500, categoryName: "Food", categoryEmoji: "🍜", date: "2026-12-05", note: "Dinner" },
+      { amountCents: 5000, categoryName: "Transit", categoryEmoji: "🚇", date: "2026-12-06", note: "Pass" },
       { amountCents: 1000, categoryName: "Food", categoryEmoji: "🍜", date: "2026-12-10", note: "Coffee" },
     ],
     prevMonthTotalCents: 20000,
@@ -41,14 +41,11 @@ test("computeMonthlyRecap computes streaks, no-spend days, top category, delta, 
 
   assert.equal(recap.totalCents, 10000);
   assert.equal(recap.deltaPct, -50);
-  assert.equal(recap.activeDays, 4);
-  assert.equal(recap.noSpendDays, 11);
-  assert.equal(recap.longestStreak, 3);
+  assert.equal(recap.activeDays, 3);
+  assert.equal(recap.noSpendDays, 12);
+  assert.equal(recap.topCategories.length, 2);
+  assert.equal(recap.busiestWeekday?.day, "Sunday"); // 2026-12-06 is Sunday (5000 > Saturday 4000)
   assert.equal(recap.biggestPurchase?.amountCents, 5000);
   assert.equal(recap.biggestPurchase?.note, "Pass");
-  assert.equal(recap.budgetsTracked, 2);
-  assert.equal(recap.budgetsUnder, 2);
-  assert.equal(recap.badges.filter((b) => b.unlocked).length, 6);
-  assert.equal(recap.grade, "S");
-  assert.ok(recap.xp >= 700);
+  assert.equal(recap.persona, "The Future Builder");
 });

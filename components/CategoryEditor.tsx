@@ -12,6 +12,7 @@ export type CategoryItem = {
   emoji: string | null;
   color: string | null;
   monthlyBudgetCents?: number | null;
+  spentCents?: number;
   protected: boolean;
 };
 
@@ -115,7 +116,7 @@ function Form({
   );
 }
 
-function Row({ item }: { item: CategoryItem }) {
+function Row({ item, symbol }: { item: CategoryItem; symbol: string }) {
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -144,33 +145,104 @@ function Row({ item }: { item: CategoryItem }) {
     });
   }
 
+  const accent = item.color ?? FALLBACK_COLOR;
+  const spent = item.spentCents ?? 0;
+  const budget = item.monthlyBudgetCents ?? 0;
+  const hasBudget = budget > 0;
+  const pct = hasBudget ? Math.min(100, Math.round((spent / budget) * 100)) : 0;
+  const overBudget = hasBudget && spent > budget;
+  const nearBudget = hasBudget && !overBudget && pct >= 80;
+
   return (
-    <div className="rounded-2xl bg-white px-4 py-3 shadow-sm ring-1 ring-slate-200">
+    <div className="rounded-2xl bg-white px-4 py-3.5 shadow-[var(--card-shadow)] ring-1 ring-slate-200/80">
       <div className="flex items-center gap-3">
-        <span className="text-xl" aria-hidden="true">{item.emoji ?? "🏷️"}</span>
-        <span className="h-3.5 w-3.5 rounded-full" style={{ backgroundColor: item.color ?? FALLBACK_COLOR }} aria-hidden="true" />
+        <span
+          aria-hidden="true"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-xl"
+          style={{ backgroundColor: `${accent}1f` }}
+        >
+          {item.emoji ?? "🏷️"}
+        </span>
         <div className="min-w-0 flex-1">
-          <p className="truncate font-medium text-slate-900">{item.name}</p>
-          {item.monthlyBudgetCents ? (
-            <p className="text-xs text-slate-500">Budget: ${formatCents(item.monthlyBudgetCents)}/mo</p>
-          ) : null}
+          <div className="flex items-center gap-2">
+            <p className="truncate font-display text-sm font-semibold text-slate-900">{item.name}</p>
+            <span
+              className="h-2 w-2 shrink-0 rounded-full"
+              style={{ backgroundColor: accent }}
+              aria-hidden="true"
+            />
+          </div>
+          <p className="mt-0.5 text-xs tabular-nums text-slate-500">
+            {hasBudget ? (
+              <>
+                <span className={overBudget ? "font-semibold text-red-600" : "font-semibold text-slate-700"}>
+                  {symbol}
+                  {formatCents(spent)}
+                </span>{" "}
+                / {symbol}
+                {formatCents(budget)}
+              </>
+            ) : spent > 0 ? (
+              <>
+                {symbol}
+                {formatCents(spent)} spent this month
+              </>
+            ) : (
+              "No cap set"
+            )}
+          </p>
         </div>
-        <button type="button" onClick={() => setEditing(true)} className="rounded-lg px-2 py-1 text-sm text-accent-700">
+        <button
+          type="button"
+          onClick={() => setEditing(true)}
+          className="min-h-[36px] rounded-xl px-2.5 py-1.5 text-xs font-semibold text-accent-700 transition hover:bg-accent-50 active:scale-95"
+        >
           Edit
         </button>
         {!item.protected && !confirming && (
-          <button type="button" onClick={() => setConfirming(true)} className="rounded-lg px-2 py-1 text-sm text-red-600">
+          <button
+            type="button"
+            onClick={() => setConfirming(true)}
+            className="min-h-[36px] rounded-xl px-2.5 py-1.5 text-xs font-semibold text-red-600 transition hover:bg-red-50 active:scale-95"
+          >
             Delete
           </button>
         )}
       </div>
+
+      {hasBudget && (
+        <div className="mt-3">
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+            <div
+              className={`h-full rounded-full transition-[width] ${
+                overBudget ? "bg-red-500" : nearBudget ? "bg-amber-500" : ""
+              }`}
+              style={{
+                width: `${Math.max(spent > 0 ? 4 : 0, pct)}%`,
+                backgroundColor: overBudget || nearBudget ? undefined : accent,
+              }}
+            />
+          </div>
+        </div>
+      )}
+
       {confirming && (
-        <div className="mt-3 flex items-center gap-2 text-sm">
-          <span className="flex-1 text-slate-600">Move its transactions to Uncategorized?</span>
-          <button type="button" onClick={del} disabled={pending} className="rounded-lg bg-red-600 px-3 py-1.5 font-semibold text-white disabled:opacity-60">
+        <div className="mt-3 flex items-center gap-2 border-t border-slate-100 pt-3 text-xs">
+          <span className="flex-1 text-slate-600">Move entries to Uncategorized?</span>
+          <button
+            type="button"
+            onClick={del}
+            disabled={pending}
+            className="min-h-[36px] rounded-xl bg-red-600 px-3 py-1.5 font-semibold text-white disabled:opacity-60"
+          >
             {pending ? "..." : "Delete"}
           </button>
-          <button type="button" onClick={() => setConfirming(false)} disabled={pending} className="px-2 py-1.5 text-slate-600">
+          <button
+            type="button"
+            onClick={() => setConfirming(false)}
+            disabled={pending}
+            className="min-h-[36px] rounded-xl px-2.5 py-1.5 font-medium text-slate-600 hover:bg-slate-100"
+          >
             Keep
           </button>
         </div>
@@ -180,10 +252,31 @@ function Row({ item }: { item: CategoryItem }) {
   );
 }
 
-export default function CategoryEditor({ categories }: { categories: CategoryItem[] }) {
+export default function CategoryEditor({
+  categories,
+  symbol = "$",
+}: {
+  categories: CategoryItem[];
+  symbol?: string;
+}) {
   const [adding, setAdding] = useState(false);
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-3">
+      {adding ? (
+        <Form
+          initial={{ name: "", emoji: CATEGORY_EMOJIS[0], color: CATEGORY_COLORS[0], monthlyBudget: "" }}
+          submitLabel="Add category"
+          onDone={() => setAdding(false)}
+        />
+      ) : (
+        <button
+          type="button"
+          onClick={() => setAdding(true)}
+          className="min-h-[46px] w-full rounded-2xl border-2 border-dashed border-accent-300 bg-white/70 py-3 text-sm font-semibold text-accent-700 transition hover:border-accent-500 hover:bg-accent-50/50 active:scale-[0.99]"
+        >
+          + New category
+        </button>
+      )}
       <ul className="space-y-2.5">
         <AnimatePresence initial={false}>
           {categories.map((c) => (
@@ -195,23 +288,11 @@ export default function CategoryEditor({ categories }: { categories: CategoryIte
               exit={{ opacity: 0, x: -24 }}
               transition={{ duration: 0.2 }}
             >
-              <Row item={c} />
+              <Row item={c} symbol={symbol} />
             </motion.li>
           ))}
         </AnimatePresence>
       </ul>
-      {adding ? (
-        <Form
-          initial={{ name: "", emoji: CATEGORY_EMOJIS[0], color: CATEGORY_COLORS[0], monthlyBudget: "" }}
-          submitLabel="Add category"
-          onDone={() => setAdding(false)}
-        />
-      ) : (
-        <button type="button" onClick={() => setAdding(true)}
-          className="w-full rounded-2xl border-2 border-dashed border-accent-300 py-3 text-sm font-semibold text-accent-700">
-          + New category
-        </button>
-      )}
     </div>
   );
 }

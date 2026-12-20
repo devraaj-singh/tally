@@ -14,20 +14,18 @@ export type RecapCategory = {
   monthlyBudgetCents: number | null;
 };
 
-export type RecapBadge = {
-  id: string;
-  title: string;
-  description: string;
-  icon: "sparkles" | "flame" | "shield" | "piggy" | "trophy" | "leaf";
-  unlocked: boolean;
-  xpBonus: number;
+export type TopCategoryItem = {
+  name: string;
+  emoji: string | null;
+  color: string | null;
+  totalCents: number;
+  sharePct: number;
 };
-
-export type RecapGrade = "S" | "A" | "B" | "C" | "New";
 
 export type MonthlyRecapData = {
   month: string;
   monthLabel: string;
+  shortMonth: string;
   totalCents: number;
   prevMonthTotalCents: number;
   deltaPct: number | null;
@@ -36,17 +34,16 @@ export type MonthlyRecapData = {
   elapsedDays: number;
   activeDays: number;
   noSpendDays: number;
-  longestStreak: number;
   avgPerDayCents: number;
   savingsAddedCents: number;
   budgetsTracked: number;
   budgetsUnder: number;
-  topCategory: {
-    name: string;
-    emoji: string | null;
-    color: string | null;
+  topCategory: TopCategoryItem | null;
+  topCategories: TopCategoryItem[];
+  busiestWeekday: {
+    day: string;
     totalCents: number;
-    sharePct: number;
+    txCount: number;
   } | null;
   biggestPurchase: {
     amountCents: number;
@@ -54,25 +51,11 @@ export type MonthlyRecapData = {
     note: string | null;
     date: string;
   } | null;
-  xp: number;
-  level: number;
-  levelTitle: string;
-  levelProgressPct: number;
-  nextLevelXp: number;
-  grade: RecapGrade;
   persona: string;
-  headline: string;
-  badges: RecapBadge[];
+  personaTagline: string;
 };
 
-const LEVEL_TITLES = [
-  "Penny Scout",
-  "Habit Builder",
-  "Budget Ranger",
-  "Vault Keeper",
-  "Flow Master",
-  "Tally Legend",
-];
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 function daysInCalendarMonth(month: string): number {
   const year = Number(month.slice(0, 4));
@@ -90,28 +73,11 @@ function computeElapsedDays(month: string, today: string, daysInMonth: number): 
   return daysInMonth;
 }
 
-function computeLongestStreak(dates: string[]): number {
-  const uniqueDays = Array.from(
-    new Set(
-      dates
-        .map((d) => Number(d.slice(8, 10)))
-        .filter((n) => Number.isInteger(n) && n >= 1 && n <= 31),
-    ),
-  ).sort((a, b) => a - b);
-
-  let best = 0;
-  let current = 0;
-  let prev = -1;
-  for (const day of uniqueDays) {
-    if (day === prev + 1) {
-      current += 1;
-    } else {
-      current = 1;
-    }
-    if (current > best) best = current;
-    prev = day;
-  }
-  return best;
+function weekdayForDate(dateStr: string): string | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateStr);
+  if (!match) return null;
+  const d = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  return WEEKDAYS[d.getUTCDay()] ?? null;
 }
 
 export function computeMonthlyRecap(input: {
@@ -127,9 +93,14 @@ export function computeMonthlyRecap(input: {
 
   const year = Number(month.slice(0, 4));
   const mon = Number(month.slice(5, 7));
-  const monthLabel = new Date(Date.UTC(year, mon - 1, 1)).toLocaleString("en-US", {
+  const dateObj = new Date(Date.UTC(year, mon - 1, 1));
+  const monthLabel = dateObj.toLocaleString("en-US", {
     month: "long",
     year: "numeric",
+    timeZone: "UTC",
+  });
+  const shortMonth = dateObj.toLocaleString("en-US", {
+    month: "long",
     timeZone: "UTC",
   });
 
@@ -141,7 +112,6 @@ export function computeMonthlyRecap(input: {
   const uniqueDaySet = new Set(transactions.map((t) => t.date.slice(0, 10)));
   const activeDays = uniqueDaySet.size;
   const noSpendDays = Math.max(0, elapsedDays - activeDays);
-  const longestStreak = computeLongestStreak(transactions.map((t) => t.date));
   const avgPerDayCents = elapsedDays > 0 ? Math.round(totalCents / elapsedDays) : 0;
 
   const deltaPct =
@@ -149,22 +119,23 @@ export function computeMonthlyRecap(input: {
       ? Math.round(((totalCents - prevMonthTotalCents) / prevMonthTotalCents) * 100)
       : null;
 
-  const nonZeroCats = categoryBreakdown
+  const topCategories: TopCategoryItem[] = categoryBreakdown
     .filter((c) => c.totalCents > 0)
-    .sort((a, b) => b.totalCents - a.totalCents);
+    .sort((a, b) => b.totalCents - a.totalCents)
+    .slice(0, 5)
+    .map((c) => ({
+      name: c.name,
+      emoji: c.emoji,
+      color: c.color,
+      totalCents: c.totalCents,
+      sharePct: totalCents > 0 ? Math.round((c.totalCents / totalCents) * 100) : 0,
+    }));
 
-  const topCat = nonZeroCats[0] ?? null;
-  const topCategory = topCat
-    ? {
-        name: topCat.name,
-        emoji: topCat.emoji,
-        color: topCat.color,
-        totalCents: topCat.totalCents,
-        sharePct: totalCents > 0 ? Math.round((topCat.totalCents / totalCents) * 100) : 0,
-      }
-    : null;
+  const topCategory = topCategories[0] ?? null;
 
   let biggestPurchase: MonthlyRecapData["biggestPurchase"] = null;
+  const weekdayTotals = new Map<string, { totalCents: number; txCount: number }>();
+
   for (const tx of transactions) {
     if (!biggestPurchase || tx.amountCents > biggestPurchase.amountCents) {
       biggestPurchase = {
@@ -173,6 +144,21 @@ export function computeMonthlyRecap(input: {
         note: tx.note,
         date: tx.date,
       };
+    }
+    const wd = weekdayForDate(tx.date);
+    if (wd) {
+      const prev = weekdayTotals.get(wd) ?? { totalCents: 0, txCount: 0 };
+      weekdayTotals.set(wd, {
+        totalCents: prev.totalCents + tx.amountCents,
+        txCount: prev.txCount + 1,
+      });
+    }
+  }
+
+  let busiestWeekday: MonthlyRecapData["busiestWeekday"] = null;
+  for (const [day, stats] of weekdayTotals.entries()) {
+    if (!busiestWeekday || stats.totalCents > busiestWeekday.totalCents) {
+      busiestWeekday = { day, totalCents: stats.totalCents, txCount: stats.txCount };
     }
   }
 
@@ -184,103 +170,37 @@ export function computeMonthlyRecap(input: {
     (c) => c.totalCents <= (c.monthlyBudgetCents ?? 0),
   ).length;
 
-  const badges: RecapBadge[] = [
-    {
-      id: "first-log",
-      title: "First Log",
-      description: "Tracked at least 1 expense this month",
-      icon: "sparkles",
-      unlocked: txCount >= 1,
-      xpBonus: 50,
-    },
-    {
-      id: "streak-spark",
-      title: "Streak Spark",
-      description: "Logged expenses 3+ days in a row",
-      icon: "flame",
-      unlocked: longestStreak >= 3,
-      xpBonus: 120,
-    },
-    {
-      id: "no-spend-ninja",
-      title: "No-Spend Ninja",
-      description: "Hit 5+ zero-spend days this month",
-      icon: "leaf",
-      unlocked: txCount >= 1 && noSpendDays >= 5,
-      xpBonus: 100,
-    },
-    {
-      id: "budget-keeper",
-      title: "Budget Keeper",
-      description: "Kept every budgeted category under limit",
-      icon: "shield",
-      unlocked: budgetsTracked > 0 && budgetsUnder === budgetsTracked,
-      xpBonus: 150,
-    },
-    {
-      id: "goal-booster",
-      title: "Goal Booster",
-      description: "Added money to a savings goal this month",
-      icon: "piggy",
-      unlocked: savingsAddedCents > 0,
-      xpBonus: 130,
-    },
-    {
-      id: "beat-last-month",
-      title: "Trimmed the Tab",
-      description: "Spent less than the previous month",
-      icon: "trophy",
-      unlocked: prevMonthTotalCents > 0 && totalCents < prevMonthTotalCents,
-      xpBonus: 150,
-    },
-  ];
-
-  // Gamified XP calculation
-  const loggingXp = Math.min(txCount * 15, 225);
-  const streakXp = longestStreak * 20;
-  const noSpendXp = txCount > 0 ? Math.min(noSpendDays * 10, 120) : 0;
-  const badgeXp = badges.reduce((sum, b) => sum + (b.unlocked ? b.xpBonus : 0), 0);
-  const xp = loggingXp + streakXp + noSpendXp + badgeXp;
-
-  // Level every 250 XP
-  const XP_PER_LEVEL = 250;
-  const level = Math.floor(xp / XP_PER_LEVEL) + 1;
-  const levelTitle = LEVEL_TITLES[Math.min(level - 1, LEVEL_TITLES.length - 1)];
-  const currentLevelXp = xp % XP_PER_LEVEL;
-  const levelProgressPct = Math.round((currentLevelXp / XP_PER_LEVEL) * 100);
-  const nextLevelXp = level * XP_PER_LEVEL;
-
-  // Grade & persona
-  const unlockedCount = badges.filter((b) => b.unlocked).length;
-  let grade: RecapGrade;
+  // Spotify Wrapped-style spending persona
   let persona: string;
-  let headline: string;
+  let personaTagline: string;
 
   if (txCount === 0 && savingsAddedCents === 0) {
-    grade = "New";
-    persona = "Fresh Canvas";
-    headline = "Log your first expense or savings boost to unlock your monthly recap.";
-  } else if (unlockedCount >= 5 || xp >= 700) {
-    grade = "S";
-    persona = "The Tally Legend";
-    headline = "Unstoppable money awareness — budgets, streaks, and savings all firing.";
-  } else if (unlockedCount >= 3 || xp >= 420) {
-    grade = "A";
-    persona = savingsAddedCents > 0 ? "The Steady Saver" : "The Budget Sniper";
-    headline = "Strong month! You stayed consistent and kept your spending in sight.";
-  } else if (unlockedCount >= 2 || xp >= 200) {
-    grade = "B";
-    persona = "The Mindful Tracker";
-    headline = "Good momentum — a few more streaks or a savings boost will push you to A.";
+    persona = "Blank Canvas";
+    personaTagline = `No spending logged in ${shortMonth} yet — your story starts with your first entry.`;
+  } else if (savingsAddedCents > 0 && (deltaPct === null || deltaPct <= 0)) {
+    persona = "The Future Builder";
+    personaTagline = "You grew your savings while keeping spending right where you wanted it.";
+  } else if (noSpendDays >= Math.ceil(elapsedDays * 0.6) && txCount > 0) {
+    persona = "The Minimalist";
+    personaTagline = `You had ${noSpendDays} zero-spend days — intentional, calm, and unbothered.`;
+  } else if (busiestWeekday && (busiestWeekday.day === "Saturday" || busiestWeekday.day === "Sunday")) {
+    persona = "The Weekend Headliner";
+    personaTagline = `${busiestWeekday.day}s stole the spotlight as your biggest spending day.`;
+  } else if (topCategory && topCategory.sharePct >= 50) {
+    persona = "The Loyal Regular";
+    personaTagline = `${topCategory.name} made up ${topCategory.sharePct}% of your month — you know what you love.`;
+  } else if (deltaPct !== null && deltaPct <= -15) {
+    persona = "The Comeback Story";
+    personaTagline = `Down ${Math.abs(deltaPct)}% from last month — serious discipline energy.`;
   } else {
-    grade = "C";
-    persona = "The Warming-Up Spender";
-    headline = "You're on the board! Set a category budget or keep logging to level up.";
+    persona = "The Everyday Explorer";
+    personaTagline = `Spread across ${topCategories.length} ${topCategories.length === 1 ? "category" : "categories"} with ${txCount} moments logged.`;
   }
 
   return {
     month,
     monthLabel,
+    shortMonth,
     totalCents,
     prevMonthTotalCents,
     deltaPct,
@@ -289,21 +209,15 @@ export function computeMonthlyRecap(input: {
     elapsedDays,
     activeDays,
     noSpendDays,
-    longestStreak,
     avgPerDayCents,
     savingsAddedCents,
     budgetsTracked,
     budgetsUnder,
     topCategory,
+    topCategories,
+    busiestWeekday,
     biggestPurchase,
-    xp,
-    level,
-    levelTitle,
-    levelProgressPct,
-    nextLevelXp,
-    grade,
     persona,
-    headline,
-    badges,
+    personaTagline,
   };
 }
