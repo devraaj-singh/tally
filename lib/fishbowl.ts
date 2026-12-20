@@ -1,53 +1,60 @@
-export type PlantStage = {
+export type BowlStage = {
   index: number; // 0..5
   name: string;
   minActivations: number;
-  maxActivations: number | null; // null for max stage
+  maxActivations: number | null;
   subtitle: string;
+  creatures: string[];
 };
 
-export const PLANT_STAGES: PlantStage[] = [
+export const BOWL_STAGES: BowlStage[] = [
   {
     index: 0,
-    name: "Dormant Seed",
+    name: "Quiet Bowl",
     minActivations: 0,
     maxActivations: 0,
-    subtitle: "Log your first expense to plant this month's seed.",
+    subtitle: "Log your first expense to welcome your first fish.",
+    creatures: [],
   },
   {
     index: 1,
-    name: "First Sprout",
+    name: "Goldfish Splash",
     minActivations: 1,
     maxActivations: 3,
-    subtitle: "A tiny green shoot broke through the soil.",
+    subtitle: "A cheerful goldfish moved in and started exploring.",
+    creatures: ["Goldfish"],
   },
   {
     index: 2,
-    name: "Leafy Seedling",
+    name: "Dynamic Duo",
     minActivations: 4,
     maxActivations: 7,
-    subtitle: "Fresh leaves are unfurling with every check-in.",
+    subtitle: "Your goldfish grew bigger and a blue tang joined the swim.",
+    creatures: ["Goldfish", "Blue Tang"],
   },
   {
     index: 3,
-    name: "Growing Sapling",
+    name: "Electric Eel!",
     minActivations: 8,
     maxActivations: 13,
-    subtitle: "Strong roots and a steady habit are taking shape.",
+    subtitle: "Zap! A glowing electric eel is cruising through your bowl.",
+    creatures: ["Goldfish", "Blue Tang", "Electric Eel"],
   },
   {
     index: 4,
-    name: "Lush Tree",
+    name: "Tortoise Lagoon",
     minActivations: 14,
     maxActivations: 21,
-    subtitle: "A thriving canopy — your monthly streak is shining.",
+    subtitle: "A friendly tortoise paddled in to chill with the crew.",
+    creatures: ["Goldfish", "Blue Tang", "Electric Eel", "Tortoise"],
   },
   {
     index: 5,
-    name: "Blooming Forest",
+    name: "Full Reef Party",
     minActivations: 22,
     maxActivations: null,
-    subtitle: "Full bloom! Golden blossoms celebrate your consistency.",
+    subtitle: "Big fish, crackling eel, happy tortoise, and golden bubbles!",
+    creatures: ["Big Goldfish", "Blue Tang", "Electric Eel", "Tortoise", "Coral Reef"],
   },
 ];
 
@@ -58,16 +65,15 @@ export type StreakDay = {
   isToday: boolean;
 };
 
-export type MonthlyPlantData = {
+export type MonthlyFishBowlData = {
   monthLabel: string;
-  activations: number; // active days + bonus logs capped per day
+  activations: number;
   activeDays: number;
   txCount: number;
   currentStreak: number;
   longestStreak: number;
-  stage: PlantStage;
-  nextStage: PlantStage | null;
-  stageProgressPct: number;
+  stage: BowlStage;
+  nextStage: BowlStage | null;
   activationsToNext: number;
   recentDays: StreakDay[];
 };
@@ -86,11 +92,11 @@ function formatUtcDate(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
-export function computeMonthlyPlant(input: {
+export function computeMonthlyFishBowl(input: {
   month: string; // "YYYY-MM"
   today: string; // "YYYY-MM-DD"
   dates: string[]; // transaction dates in this month ("YYYY-MM-DD")
-}): MonthlyPlantData {
+}): MonthlyFishBowlData {
   const { month, today, dates } = input;
   const year = Number(month.slice(0, 4));
   const mon = Number(month.slice(5, 7));
@@ -111,14 +117,12 @@ export function computeMonthlyPlant(input: {
   const activeDays = activeDayList.length;
   const txCount = dates.length;
 
-  // Each active day grants 1 base activation; logging 2+ entries on a day grants +1 bonus (max 2/day)
-  // so the plant visibly responds to activity while still rewarding multi-day streaks.
+  // 1 activation per active day + 1 bonus activation if 2+ logs on that day
   let activations = 0;
   for (const count of dayCounts.values()) {
     activations += count >= 2 ? 2 : 1;
   }
 
-  // Longest streak within the month
   let longestStreak = 0;
   let running = 0;
   let prevTime: number | null = null;
@@ -133,7 +137,6 @@ export function computeMonthlyPlant(input: {
     prevTime = t;
   }
 
-  // Current streak ending today (or yesterday if user hasn't logged yet today)
   let currentStreak = 0;
   const anchor = today.startsWith(month) ? parseUtcDate(today) : parseUtcDate(`${month}-01`);
   const anchorStr = formatUtcDate(anchor);
@@ -154,7 +157,6 @@ export function computeMonthlyPlant(input: {
     cursor = new Date(cursor.getTime() - 86_400_000);
   }
 
-  // Last 7 days ending at `today` (for visual streak dots)
   const todayDate = parseUtcDate(today);
   const recentDays: StreakDay[] = [];
   for (let offset = 6; offset >= 0; offset -= 1) {
@@ -168,23 +170,14 @@ export function computeMonthlyPlant(input: {
     });
   }
 
-  // Determine current plant stage
-  let stage = PLANT_STAGES[0];
-  for (const s of PLANT_STAGES) {
+  let stage = BOWL_STAGES[0];
+  for (const s of BOWL_STAGES) {
     if (activations >= s.minActivations) {
       stage = s;
     }
   }
-  const nextStage = PLANT_STAGES[stage.index + 1] ?? null;
-
-  let stageProgressPct = 100;
-  let activationsToNext = 0;
-  if (nextStage) {
-    const span = Math.max(1, nextStage.minActivations - stage.minActivations);
-    const gained = Math.max(0, activations - stage.minActivations);
-    stageProgressPct = Math.min(100, Math.round((gained / span) * 100));
-    activationsToNext = Math.max(0, nextStage.minActivations - activations);
-  }
+  const nextStage = BOWL_STAGES[stage.index + 1] ?? null;
+  const activationsToNext = nextStage ? Math.max(0, nextStage.minActivations - activations) : 0;
 
   return {
     monthLabel,
@@ -195,7 +188,6 @@ export function computeMonthlyPlant(input: {
     longestStreak,
     stage,
     nextStage,
-    stageProgressPct,
     activationsToNext,
     recentDays,
   };

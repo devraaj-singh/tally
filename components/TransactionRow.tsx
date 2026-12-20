@@ -1,8 +1,6 @@
 "use client";
 
-import { useTransition } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { removeTransaction } from "@/app/actions";
 
 export type TransactionRowData = {
   id: string;
@@ -26,75 +24,52 @@ export default function TransactionRow({
   grouped?: boolean;
   onEdit?: (tx: TransactionRowData) => void;
 }) {
-  const [pending, startTransition] = useTransition();
   const reducedMotion = useReducedMotion();
   const accentColor = tx.categoryColor || "#059669";
 
   return (
     <motion.li
       layout={!reducedMotion}
-      initial={reducedMotion ? false : { opacity: 0, y: -8 }}
-      animate={{ opacity: pending ? 0.5 : 1, y: 0 }}
-      exit={reducedMotion ? { opacity: 0 } : { opacity: 0, x: 32, transition: { duration: 0.16 } }}
-      transition={{ duration: 0.2, ease: "easeOut" }}
+      initial={reducedMotion ? false : { opacity: 0, y: -6 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={reducedMotion ? { opacity: 0 } : { opacity: 0, x: 24, transition: { duration: 0.16 } }}
+      transition={{ duration: 0.18, ease: "easeOut" }}
       className={
         grouped
-          ? "flex items-center gap-3 px-4 py-3 transition hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
-          : "flex items-center gap-3 rounded-2xl bg-white px-4 py-3.5 shadow-[var(--card-shadow)] ring-1 ring-slate-200/70 transition hover:ring-slate-300"
+          ? "transition hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
+          : "rounded-2xl bg-white shadow-[var(--card-shadow)] ring-1 ring-slate-200/75 transition hover:ring-slate-300"
       }
     >
-      <div
-        role={onEdit ? "button" : undefined}
-        tabIndex={onEdit ? 0 : undefined}
+      <button
+        type="button"
         onClick={onEdit ? () => onEdit(tx) : undefined}
-        onKeyDown={
-          onEdit
-            ? (e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  onEdit(tx);
-                }
-              }
-            : undefined
-        }
-        className={`flex min-w-0 flex-1 items-center gap-3 ${onEdit ? "cursor-pointer" : ""}`}
+        className="flex w-full items-center gap-3.5 px-4 py-3.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-500"
       >
+        {/* Circular pastel category icon badge */}
         <span
           aria-hidden="true"
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-lg"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-lg"
           style={{ backgroundColor: `${accentColor}1f` }}
         >
           {tx.categoryEmoji || "🏷️"}
         </span>
+
+        {/* Category title + subtitle/note */}
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold text-slate-900">
-            {tx.note || tx.category}
+          <p className="truncate text-sm font-semibold text-slate-900">{tx.category}</p>
+          <p className="mt-0.5 truncate text-xs text-slate-400">
+            {tx.note ? tx.note : "Tap to edit or add note"}
           </p>
-          <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
-            <span className="truncate font-medium">{tx.category}</span>
-            {!grouped && (
-              <>
-                <span aria-hidden="true">&middot;</span>
-                <span className="shrink-0 tabular-nums text-slate-400">{tx.date}</span>
-              </>
-            )}
-          </div>
         </div>
-        <span className="shrink-0 font-display text-base font-semibold tabular-nums text-slate-900">
-          {symbol}
-          {tx.amount}
-        </span>
-      </div>
-      <button
-        type="button"
-        aria-label="Delete transaction"
-        disabled={pending}
-        onClick={() => startTransition(() => removeTransaction(tx.id))}
-        className="-mr-1.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-red-50 hover:text-red-600 active:scale-95 dark:hover:bg-red-950/50"
-      >
-        <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-          <path d="M6 6l12 12M18 6L6 18" />
-        </svg>
+
+        {/* Right-aligned expense amount + subtle date */}
+        <div className="shrink-0 text-right">
+          <p className="font-display text-sm font-semibold tabular-nums text-rose-500 dark:text-rose-400">
+            -{symbol}
+            {tx.amount}
+          </p>
+          <p className="mt-0.5 text-[11px] tabular-nums text-slate-400">{tx.date}</p>
+        </div>
       </button>
     </motion.li>
   );

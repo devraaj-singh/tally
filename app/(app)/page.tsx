@@ -1,4 +1,4 @@
-import MonthlyPlantCard from "@/components/MonthlyPlantCard";
+import FishBowlCard from "@/components/FishBowlCard";
 import QuickAddSheet from "@/components/QuickAddSheet";
 import Link from "next/link";
 import { ChevronRight, Sparkles, TrendingDown, TrendingUp } from "lucide-react";
@@ -11,7 +11,7 @@ import { monthlySavingsCents } from "@/lib/data/savings";
 import { getUserOwedSummary } from "@/lib/data/sharedReceipts";
 import { breakdownByCategory, listTransactions, monthlyTotalCents } from "@/lib/data/transactions";
 import { getUserById } from "@/lib/data/users";
-import { computeMonthlyPlant } from "@/lib/plant";
+import { computeMonthlyFishBowl } from "@/lib/fishbowl";
 import { computeMonthlyRecap } from "@/lib/recap";
 
 export const dynamic = "force-dynamic";
@@ -70,7 +70,7 @@ export default async function Home() {
     totalBudgetCents > 0 ? Math.min(100, Math.round((total / totalBudgetCents) * 100)) : null;
   const pacePct = Math.min(100, Math.round((recap.elapsedDays / recap.daysInMonth) * 100));
   const recentTxs = txs.slice(0, 5);
-  const plant = computeMonthlyPlant({
+  const fishBowl = computeMonthlyFishBowl({
     month,
     today,
     dates: txs.map((t) => t.date),
@@ -163,8 +163,8 @@ export default async function Home() {
         symbol={sym}
       />
 
-      {/* Forest/PvZ-style animated smiling monthly plant */}
-      <MonthlyPlantCard plant={plant} />
+      {/* Animated Fish Bowl (goldfish, blue tang, electric eel & tortoise) */}
+      <FishBowlCard bowl={fishBowl} />
 
       {/* Only show shared balance card when there is an active balance */}
       {(owed.youOweCents > 0 || owed.owedToYouCents > 0) && (
